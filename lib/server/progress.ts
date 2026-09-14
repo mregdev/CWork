@@ -1,0 +1,204 @@
+import {
+  cursusProjectId,
+  mainMilestones,
+  piscineModules,
+  type ProgressStatus,
+} from '@/lib/curriculum-data';
+import { getDb } from '@/lib/server/db';
+import { isRunnerResult } from '@/lib/evaluation-feedback';
+import { userEnrollments } from './enrollments';
+import { gradeDecisions } from './combined-grades';
+import { projectInfo } from '../project-reviews';
+import { evaluationLabel } from '../evaluation-label';
+import { userExperience } from './experience';
+import { expireOverduePiscineEnrollments } from './enrollment-expiry';
+import { visibleEvaluationRequests } from './evaluation-requests';
+import { effectiveProjectGrades } from './effective-grades';
+import { evaluationHistory } from './profiles';
+
+type ProgressRow = {
+  scope: 'piscine' | 'cursus';
+  item_id: string;
+  status: ProgressStatus;
+  completed: number;
+  current_exercise: string | null;
+};
+
+type EvaluationRow = {
+  id: string;
+  scope: 'piscine' | 'cursus';
+  item_id: string;
+  exercise_id: string | null;
+  outcome: 'passed' | 'revision';
+  score: number;
+  summary: string;
+  reviewer: string;
+  created_at: string;
+  details_json: string | null;
+  moderation_action: 'invalidated' | 'cheating' | null;
+  moderation_reason: string | null;
+};
+
+export async function getUserProgress(userId: string) {
+  await expireOverduePiscineEnrollments(userId);
+  const [progressResult, evaluationResult, effectiveGrades, enrollments, peers, experience, reviewHistory, evaluationRequests] = await Promise.all([
+    getDb()
+      .prepare(
+        `SELECT scope, item_id, status, completed, current_exercise
+         FROM progress WHERE user_id = ?`,
+      )
+      .bind(userId)
+      .all<ProgressRow>(),
+    getDb()
+      .prepare(
+        `SELECT e.id, e.scope, e.item_id, e.exercise_id,
+         CASE WHEN a.evaluation_id IS NOT NULL THEN 'revision' ELSE e.outcome END AS outcome,
+         COALESCE(a.score_override,e.display_score,e.score) AS score,
+         e.summary,e.reviewer,e.created_at,e.details_json,
+         a.action AS moderation_action,a.reason AS moderation_reason
+         FROM evaluations e LEFT JOIN evaluation_admin_actions a ON a.evaluation_id=e.id
+         WHERE e.user_id = ?
+         ORDER BY e.created_at DESC LIMIT 20`,
+      )
+      .bind(userId)
+      .all<EvaluationRow>(),
+    effectiveProjectGrades(userId),
+    userEnrollments(userId),
+    gradeDecisions(userId),
+    userExperience(userId),
+    evaluationHistory(userId),
+    visibleEvaluationRequests(userId),
+  ]);
+
+  const rows = new Map(progressResult.results.map((row) => [`${row.scope}:${row.item_id}`, row]));
+
+  const resolvedModules = piscineModules.map((module) => {
+    const moduleRow = rows.get(`piscine:${module.id}`);
+    const resolvedExercises = module.exercises.map((exercise) => {
+      const row = rows.get(`piscine:${module.id}/${exercise.id}`);
+      return row ? { ...exercise, status: row.status } : exercise;
+    });
+    const completed = resolvedExercises.filter((exercise) => exercise.status === 'passed').length;
+    const current = resolvedExercises.find((exercise) => exercise.status === 'revision')
+      ?? resolvedExercises.find((exercise) => exercise.status === 'active')
+      ?? resolvedExercises.find((exercise) => exercise.status === 'queued');
+    const status = moduleRow?.status
+      ?? (completed === resolvedExercises.length ? 'passed' : module.status);
+
+    return {
+      ...module,
+      status,
+      completed,
+      currentExercise: status === 'passed'
+        ? undefined
+        : moduleRow?.current_exercise ?? (current ? `${current.id} · ${current.title}` : undefined),
+      exercises: resolvedExercises,
+    };
+  });
+
+  const resolvedMilestones = mainMilestones.map((milestone) => {
+    const milestoneRow = rows.get(`cursus:${milestone.id}`);
+    const projectStatuses = Object.fromEntries(
+      milestone.projects.map((project) => {
+        const projectRow = rows.get(`cursus:${cursusProjectId(project)}`);
+        return [project, projectRow?.status ?? milestone.status];
+      }),
+    );
+    const values = Object.values(projectStatuses);
+    const derivedStatus: ProgressStatus = values.every((status) => status === 'passed')
+      ? 'passed'
+      : values.some((status) => status === 'revision')
+        ? 'revision'
+        : values.some((status) => status === 'active')
+          ? 'active'
+          : milestone.status;
+    return {
+      ...milestone,
+      status: milestoneRow?.status ?? derivedStatus,
+      projectStatuses,
+    };
+  });
+
+  const totalExercises = resolvedModules.reduce((sum, module) => sum + module.exercises.length, 0);
+  const passedExercises = resolvedModules.reduce(
+    (sum, module) => sum + module.exercises.filter((exercise) => exercise.status === 'passed').length,
+    0,
+  );
+  const projectStatuses = resolvedMilestones.flatMap((milestone) => Object.values(milestone.projectStatuses));
+  const passedProjects = projectStatuses.filter((status) => status === 'passed').length;
+  const averageScore = effectiveGrades.length
+    ? Math.round(effectiveGrades.reduce((sum, evaluation) => sum + Number(evaluation.score), 0) / effectiveGrades.length)
+    : null;
+  const enrolledPiscineIds = new Set(enrollments.filter((item) => item.scope === 'piscine').map((item) => item.item_id));
+  const activeModule = resolvedModules.find((module) => enrolledPiscineIds.has(module.id) && module.status === 'revision')
+    ?? resolvedModules.find((module) => enrolledPiscineIds.has(module.id) && module.status === 'active');
+  const focusExercise = activeModule?.exercises.find((exercise) => exercise.status === 'revision')
+    ?? activeModule?.exercises.find((exercise) => exercise.status === 'active')
+    ?? activeModule?.exercises.find((exercise) => exercise.status === 'queued');
+  const latestEvaluation = evaluationResult.results[0] ?? null;
+  const latestDecision = latestEvaluation && !latestEvaluation.moderation_action ? peers.get(latestEvaluation.id) : undefined;
+  let latestDetails = null;
+  try {
+    const raw = JSON.parse(latestEvaluation?.details_json ?? 'null');
+    if (latestEvaluation && isRunnerResult(raw, latestEvaluation.item_id)) latestDetails = raw;
+  } catch { /* Older records may lack valid structured feedback. */ }
+
+  return {
+    enrollments,
+    evaluationRequests,
+    reviewHistory,
+    effectiveGrades,
+    projectOutcomes: effectiveGrades.map((grade) => ({
+      scope: grade.scope,
+      item_id: grade.itemId,
+      outcome: grade.outcome,
+    })),
+    piscineModules: resolvedModules,
+    mainMilestones: resolvedMilestones,
+    evaluations: evaluationResult.results.map(({ details_json, ...evaluation }) => {
+      let details: unknown = null;
+      try { details = details_json ? JSON.parse(details_json) : null; } catch { /* Keep the recorded grade available. */ }
+      const validDetails = isRunnerResult(details, evaluation.item_id) ? details : null;
+      const decision = evaluation.moderation_action ? undefined : peers.get(evaluation.id);
+      return { ...evaluation, outcome: decision?.outcome ?? evaluation.outcome, details: validDetails,
+        effective: effectiveGrades.some((grade) => grade.evaluationId === evaluation.id),
+        peerScore: decision?.peer_score ?? null, combinedScore: decision?.score ?? null };
+    }),
+    stats: {
+      passedExercises,
+      totalExercises,
+      passedProjects,
+      totalProjects: projectStatuses.length,
+      averageScore,
+      progressPercent: Math.round((passedExercises / totalExercises) * 100),
+      experience,
+    },
+    currentFocus: activeModule && focusExercise
+      ? {
+          module: activeModule.title,
+          moduleId: activeModule.id,
+          exercise: focusExercise.id,
+          functionName: focusExercise.title,
+          relativePath: enrollments.some((e) => e.scope === 'piscine' && e.item_id === activeModule.id)
+            ? `progress-map/.local-data/users/${userId}/piscine/${activeModule.id}/rendu/${focusExercise.id}/${focusExercise.file}`
+            : `${activeModule.id}/rendu/${focusExercise.id}/${focusExercise.file} · Kişisel sunucu klasörü için projeye kayıt ol`,
+          status: focusExercise.status,
+        }
+      : null,
+    currentReview: latestEvaluation
+      ? {
+          outcome: latestDecision?.outcome ?? latestEvaluation.outcome,
+          title: `${projectInfo(latestEvaluation.scope, latestEvaluation.item_id)?.title ?? latestEvaluation.item_id} · ${evaluationLabel(latestDecision?.outcome ?? latestEvaluation.outcome, latestDetails)}`,
+          message: latestEvaluation.summary,
+          score: latestDecision?.score ?? latestEvaluation.score,
+          updatedAt: latestEvaluation.created_at,
+        }
+      : {
+          outcome: 'waiting' as const,
+          title: 'Proje kaydı bekleniyor',
+          message: 'Projeler sayfasından C00 veya Shell00 projelerinden birine kayıt ol. Gelecek projeler, ön koşulları tamamladıkça görünür.',
+          score: null,
+          updatedAt: null,
+        },
+  };
+}

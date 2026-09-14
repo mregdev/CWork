@@ -1,0 +1,314 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  Check,
+  Clock3,
+  Code2,
+  FileWarning,
+  FolderGit2,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+
+import { AppShell } from '@/components/app-shell';
+import { MemberAvatar } from '@/components/member-avatar';
+import { SubmissionArchive } from '@/components/submission-archive';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { requestJson } from '@/lib/client-api';
+import type { Experience } from '@/lib/experience';
+import type { Enrollment, Mark } from '@/lib/profile-types';
+
+type Student = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'owner' | 'member';
+  createdAt: string;
+  evaluationPoints: number;
+  piscineComplete: boolean;
+  cursusAccess: boolean;
+};
+
+type EvaluationSession = {
+  id: string;
+  evaluationId: string;
+  status: 'open' | 'claimed' | 'completed' | 'cancelled';
+  createdAt: string;
+  claimedAt: string | null;
+  completedAt: string | null;
+  reviewerUsername: string | null;
+  reviewerName: string | null;
+  reviewId: string | null;
+  reviewStatus: 'pending' | 'completed' | null;
+  reviewScore: number | null;
+  reviewerComment: string | null;
+};
+
+type InspectionData = {
+  student: Student;
+  marks: Mark[];
+  enrollments: Enrollment[];
+  experience: Experience;
+  evaluationSessions: EvaluationSession[];
+};
+
+type ProjectGroup = {
+  key: string;
+  scope: 'piscine' | 'cursus';
+  itemId: string;
+  title: string;
+  marks: Mark[];
+  enrollment: Enrollment | null;
+};
+
+const sessionLabels: Record<EvaluationSession['status'], string> = {
+  open: 'Değerlendirici bekliyor',
+  claimed: 'Değerlendirme sürüyor',
+  completed: 'Değerlendirme tamamlandı',
+  cancelled: 'Değerlendirme kapatıldı',
+};
+
+function formatDate(value: string | null | undefined) {
+  if (!value) return '—';
+  return new Intl.DateTimeFormat('tr-TR', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
+}
+
+function attemptScore(mark: Mark) {
+  return mark.combinedScore ?? mark.score;
+}
+
+export function AdminStudentInspection({ userId }: { userId: string }) {
+  const [data, setData] = useState<InspectionData | null>(null);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    requestJson<InspectionData>(
+      `/api/users/${encodeURIComponent(userId)}/inspection`,
+      { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) },
+    )
+      .then((result) => {
+        setData(result);
+        setError('');
+      })
+      .catch((reason) => {
+        setData(null);
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : 'Öğrenci inceleme ekranı açılamadı.',
+        );
+      });
+    return () => controller.abort();
+  }, [userId, revision]);
+
+  const projects = useMemo<ProjectGroup[]>(() => {
+    if (!data) return [];
+    const groups = new Map<string, ProjectGroup>();
+    for (const enrollment of data.enrollments) {
+      const key = `${enrollment.scope}:${enrollment.item_id}`;
+      groups.set(key, {
+        key,
+        scope: enrollment.scope,
+        itemId: enrollment.item_id,
+        title: enrollment.title,
+        marks: [],
+        enrollment,
+      });
+    }
+    for (const mark of data.marks) {
+      const key = `${mark.scope}:${mark.item_id}`;
+      const group = groups.get(key) ?? {
+        key,
+        scope: mark.scope,
+        itemId: mark.item_id,
+        title: mark.title,
+        marks: [],
+        enrollment: null,
+      };
+      group.marks.push(mark);
+      groups.set(key, group);
+    }
+    return [...groups.values()].sort((left, right) => {
+      if (left.enrollment && !right.enrollment) return -1;
+      if (!left.enrollment && right.enrollment) return 1;
+      return left.title.localeCompare(right.title, 'tr');
+    });
+  }, [data]);
+
+  if (!data) {
+    return (
+      <AppShell>
+        <main className="admin-inspection-state">
+          {error ? <FileWarning /> : <Spinner />}
+          <h1>{error || 'Öğrenci dosyası hazırlanıyor'}</h1>
+          {error ? (
+            <>
+              <p>Bu ekran yalnızca yönetici hesabına açıktır.</p>
+              <Button onClick={() => setRevision((value) => value + 1)}>
+                Tekrar dene
+              </Button>
+            </>
+          ) : null}
+        </main>
+      </AppShell>
+    );
+  }
+
+  const sessions = new Map(
+    data.evaluationSessions.map((session) => [session.evaluationId, session]),
+  );
+
+  return (
+    <AppShell>
+      <main className="admin-inspection-page">
+        <Link className="profile-back" href="/users">
+          <ArrowLeft /> Kullanıcılara dön
+        </Link>
+
+        <header className="admin-inspection-header">
+          <MemberAvatar id={data.student.id} name={data.student.displayName} />
+          <div>
+            <span className="section-kicker">ADMIN / STUDENT FILE</span>
+            <h1>{data.student.displayName}</h1>
+            <p>@{data.student.username}</p>
+          </div>
+          <b><ShieldCheck /> YÖNETİCİ GÖRÜNÜMÜ</b>
+        </header>
+
+        <section className="admin-inspection-stats" aria-label="Öğrenci özeti">
+          <div><span>Level</span><strong>{data.experience.level}</strong></div>
+          <div><span>XP</span><strong>{data.experience.xp}</strong></div>
+          <div><span>Ev.P</span><strong>{data.student.evaluationPoints}</strong></div>
+          <div><span>Proje denemesi</span><strong>{data.marks.length}</strong></div>
+          <div><span>Aktif kayıt</span><strong>{data.enrollments.length}</strong></div>
+          <div><span>Ana eğitim</span><strong>{data.student.cursusAccess ? 'Açık' : 'Kilitli'}</strong></div>
+        </section>
+
+        <section className="admin-inspection-projects">
+          <header>
+            <div>
+              <span className="section-kicker">PROJECTS / GRADES / SOURCE</span>
+              <h2>Projeler, notlar ve teslim kodları</h2>
+            </div>
+            <strong>{projects.length.toString().padStart(2, '0')}</strong>
+          </header>
+
+          {!projects.length ? (
+            <div className="admin-inspection-empty">
+              Bu öğrencinin henüz proje kaydı veya teslimi yok.
+            </div>
+          ) : (
+            projects.map((project) => {
+              const latest = project.marks[0];
+              return (
+                <details className="admin-project-file" key={project.key} open>
+                  <summary>
+                    <span>
+                      <small>{project.scope === 'piscine' ? 'C HAVUZU' : 'COMMON CORE'}</small>
+                      <strong>{project.title}</strong>
+                    </span>
+                    <span className="admin-project-file-status">
+                      {project.enrollment ? <><Clock3 /> Kayıtlı</> : latest ? latest.outcome === 'passed' ? <><Check /> Geçti</> : <><X /> Başarısız</> : null}
+                    </span>
+                    <b>{latest ? `${attemptScore(latest)}/100` : '—'}</b>
+                  </summary>
+
+                  {project.enrollment ? (
+                    <div className="admin-active-enrollment">
+                      <FolderGit2 />
+                      <span>
+                        <strong>Aktif proje kaydı</strong>
+                        <small>Kayıt: {formatDate(project.enrollment.created_at)} · Son teslim: {formatDate(project.enrollment.deadline_at)}</small>
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {!project.marks.length ? (
+                    <p className="admin-no-attempt">Henüz teslim ve not bulunmuyor.</p>
+                  ) : (
+                    <div className="admin-attempt-list">
+                      {project.marks.map((mark, index) => {
+                        const session = sessions.get(mark.id);
+                        const failedTests = mark.details?.results.filter((result) => result.status === 'failed') ?? [];
+                        return (
+                          <article className="admin-attempt" key={mark.id}>
+                            <header>
+                              <span>
+                                <small>DENEME {project.marks.length - index}</small>
+                                <strong>{formatDate(mark.created_at)}</strong>
+                              </span>
+                              <div className="admin-attempt-scores">
+                                <span>Otomatik <b>{mark.score}</b></span>
+                                <span>İnsan <b>{mark.peerScore ?? '—'}</b></span>
+                                <span>Sonuç <b className={mark.outcome === 'passed' ? 'passed' : 'failed'}>{attemptScore(mark)}</b></span>
+                              </div>
+                            </header>
+
+                            <p className="admin-attempt-summary">{mark.summary}</p>
+                            {mark.moderationAction ? (
+                              <p className="admin-moderation-note">
+                                <ShieldCheck /> {mark.moderationAction === 'cheating' ? 'Cheating · -53' : 'Geçersiz · 0'} — {mark.moderationReason}
+                              </p>
+                            ) : mark.decisionReason ? (
+                              <p className="admin-decision-note">{mark.decisionReason}</p>
+                            ) : null}
+
+                            {failedTests.length ? (
+                              <div className="admin-failed-tests">
+                                <strong>Geçemediği testler</strong>
+                                {failedTests.map((test) => (
+                                  <p key={test.id}><X /><span><b>{test.id} · {test.title}</b><small>{test.stage} · {test.message}</small></span></p>
+                                ))}
+                              </div>
+                            ) : null}
+
+                            <div className="admin-attempt-evaluation">
+                              <ClipboardStatus session={session} />
+                            </div>
+                            {mark.hasArchive ? (
+                              <SubmissionArchive id={mark.id} admin />
+                            ) : (
+                              <p className="admin-no-archive"><Code2 /> Bu eski deneme için teslim kodu arşivi bulunmuyor.</p>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </details>
+              );
+            })
+          )}
+        </section>
+      </main>
+    </AppShell>
+  );
+}
+
+function ClipboardStatus({ session }: { session: EvaluationSession | undefined }) {
+  if (!session) return <span><Clock3 /> İnsan değerlendirmesi açılmadı</span>;
+  return (
+    <>
+      <span>
+        {session.status === 'completed' ? <Check /> : session.status === 'cancelled' ? <X /> : <Clock3 />}
+        {sessionLabels[session.status]}
+        {session.reviewerUsername ? ` · @${session.reviewerUsername}` : ''}
+        {session.reviewScore !== null ? ` · ${session.reviewScore}/100` : ''}
+      </span>
+      {session.status !== 'open' ? (
+        <Link href={`/evaluations/${encodeURIComponent(session.id)}`}>
+          Değerlendirme sayfasını gör
+        </Link>
+      ) : null}
+    </>
+  );
+}

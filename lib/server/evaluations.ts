@@ -1,0 +1,129 @@
+import { piscineModules, previousModuleId } from '@/lib/curriculum-data';
+import type { AutomatedEvaluationResult } from '@/lib/evaluator-types';
+import { getDb } from '@/lib/server/db';
+import { applyFeedbackLevel } from '@/lib/evaluation-feedback';
+import { expireOverduePiscineEnrollments } from './enrollment-expiry';
+
+const AUTOMATED_REVIEWER = 'CWork Tester';
+
+export class SubmissionNotAllowedError extends Error {}
+
+export async function ensurePiscineSubmissionAllowed(userId: string, moduleId: string) {
+  await expireOverduePiscineEnrollments(userId);
+  const moduleIndex = piscineModules.findIndex((module) => module.id === moduleId);
+  if (moduleIndex === -1) throw new SubmissionNotAllowedError('Bilinmeyen havuz modülü.');
+
+  const enrollment = await getDb()
+    .prepare(`SELECT 1 AS enrolled FROM project_enrollments WHERE user_id = ? AND scope = 'piscine' AND item_id = ? LIMIT 1`)
+    .bind(userId, moduleId)
+    .first<{ enrolled: number }>();
+  if (!enrollment) throw new SubmissionNotAllowedError('Teslimden önce Projeler sayfasından bu projeye kayıt ol.');
+
+  const submitted = await getDb().prepare(`SELECT 1 AS submitted
+    FROM evaluations e JOIN project_enrollments r
+      ON r.user_id=e.user_id AND r.scope=e.scope AND r.item_id=e.item_id
+    WHERE e.user_id=? AND e.scope='piscine' AND e.item_id=?
+      AND e.created_at>=r.created_at LIMIT 1`)
+    .bind(userId, moduleId).first();
+  if (submitted)
+    throw new SubmissionNotAllowedError('Bu proje teslim edildi. Yeni teslimden önce akran değerlendirmesi sonucunu bekle.');
+
+  const previousId = previousModuleId(moduleId);
+  if (!previousId) return;
+
+  const previous = await getDb()
+    .prepare(`SELECT status FROM progress WHERE user_id = ? AND scope = 'piscine' AND item_id = ? LIMIT 1`)
+    .bind(userId, previousId)
+    .first<{ status: string }>();
+  if (previous?.status !== 'passed') throw new SubmissionNotAllowedError('Önceki modül tamamlanmadan bu sınava girilemez.');
+}
+
+export async function recordAutomatedEvaluation(
+  userId: string,
+  result: AutomatedEvaluationResult,
+  archivedId?: string,
+): Promise<number> {
+  const db = getDb();
+  const piscineModule = piscineModules.find((item) => item.id === result.module);
+  if (!piscineModule) throw new Error('Değerlendirme modülü bulunamadı.');
+
+  const previousAttempts = await db
+    .prepare(
+      `SELECT COUNT(*) AS count FROM evaluations
+       WHERE user_id = ? AND scope = 'piscine' AND item_id = ? AND reviewer = ?`,
+    )
+    .bind(userId, result.module, AUTOMATED_REVIEWER)
+    .first<{ count: number }>();
+  const attempt = Number(previousAttempts?.count ?? 0) + 1;
+  const pending = result.results.filter((exercise) => exercise.stage === 'review');
+  const failed = result.results.filter((exercise) => exercise.status === 'failed' && exercise.stage !== 'review');
+  const firstFailed = failed[0] ?? null;
+  const omitted = Math.max(0, result.total - result.results.length);
+  const now = new Date().toISOString();
+  const summary = result.outcome === 'passed'
+    ? `${result.score}/${result.maxScore ?? 100} puanla geçti; ${result.passed}/${result.results.length} teslim edilen egzersiz onaylandı.${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}`
+    : `${result.score}/${result.maxScore ?? 100} puan; ${result.passed}/${result.results.length} teslim edilen egzersiz onaylandı.${failed.length ? ' Tekrar gerekenler: ' + failed.map((exercise) => exercise.id).join(', ') + '.' : ''}${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}${pending.length ? ' Çıktısı doğru, puan kırılmadan akran incelemesi bekleyenler: ' + pending.map((exercise) => exercise.id).join(', ') + '.' : ''}`;
+  const statements: D1PreparedStatement[] = [
+    db.prepare(
+      `INSERT INTO evaluations (
+        id, user_id, scope, item_id, exercise_id, outcome, score, summary, reviewer, created_at, details_json
+      ) VALUES (?, ?, 'piscine', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      archivedId ?? crypto.randomUUID(),
+      userId,
+      result.module,
+      result.outcome === 'revision' ? firstFailed?.id ?? null : null,
+      result.outcome,
+      result.score,
+      summary,
+      AUTOMATED_REVIEWER,
+      now,
+      JSON.stringify(applyFeedbackLevel(result, attempt)),
+    ),
+  ];
+  if (archivedId) statements.push(db.prepare('INSERT INTO evaluation_archives(evaluation_id, created_at) VALUES (?, ?)').bind(archivedId, now));
+  for (const exercise of result.results) {
+    const status = exercise.status === 'passed' ? 'passed' : 'revision';
+    statements.push(
+      db.prepare(
+        `INSERT INTO progress (user_id, scope, item_id, status, completed, current_exercise, updated_at)
+         VALUES (?, 'piscine', ?, ?, ?, NULL, ?)
+         ON CONFLICT(user_id, scope, item_id) DO UPDATE SET
+           status = CASE WHEN progress.status='passed' THEN 'passed' ELSE excluded.status END,
+           completed = MAX(progress.completed, excluded.completed),
+           current_exercise = NULL,
+           updated_at = excluded.updated_at`,
+      ).bind(userId, `${result.module}/${exercise.id}`, status, exercise.status === 'passed' ? 1 : 0, now),
+    );
+  }
+
+  if (result.outcome === 'passed') {
+    statements.push(
+      db.prepare(
+        `INSERT INTO progress (user_id, scope, item_id, status, completed, current_exercise, updated_at)
+         VALUES (?, 'piscine', ?, 'active', ?, 'Teslim edildi · akran değerlendirmesine aç', ?)
+         ON CONFLICT(user_id, scope, item_id) DO UPDATE SET
+           status = CASE WHEN progress.status='passed' THEN 'passed' ELSE 'active' END,
+           completed = MAX(progress.completed, excluded.completed),
+           current_exercise = excluded.current_exercise, updated_at = excluded.updated_at`,
+      ).bind(userId, result.module, result.passed, now),
+    );
+  } else {
+    statements.push(
+      db.prepare(
+        `INSERT INTO progress (user_id, scope, item_id, status, completed, current_exercise, updated_at)
+         VALUES (?, 'piscine', ?, 'revision', ?, ?, ?)
+         ON CONFLICT(user_id, scope, item_id) DO UPDATE SET
+           status = CASE WHEN progress.status='passed' THEN 'passed' ELSE 'revision' END,
+           completed = MAX(progress.completed, excluded.completed),
+           current_exercise = CASE WHEN progress.status='passed' THEN NULL ELSE excluded.current_exercise END,
+           updated_at = excluded.updated_at`,
+      ).bind(userId, result.module, result.passed, firstFailed?.id ?? null, now),
+      db.prepare(`DELETE FROM project_enrollments
+        WHERE user_id=? AND scope='piscine' AND item_id=?`).bind(userId, result.module),
+    );
+  }
+
+  await db.batch(statements);
+  return attempt;
+}

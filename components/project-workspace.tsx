@@ -1,0 +1,592 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Clock3,
+  GitBranch,
+  X,
+} from 'lucide-react';
+import { AppShell } from '@/components/app-shell';
+import { ProjectHistoryPanel } from '@/components/project-history-panel';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { ApiError, requestJson } from '@/lib/client-api';
+import type { PiscineModule, ProgressStatus } from '@/lib/curriculum-data';
+import type {
+  AutomatedEvaluationResult,
+} from '@/lib/evaluator-types';
+import type { Experience } from '@/lib/experience';
+import type { Enrollment, EvaluationRequestSummary, ProjectData } from '@/lib/profile-types';
+import { gradingPolicy } from '@/lib/grading-policy';
+import type { EffectiveProjectGrade } from '@/lib/server/effective-grades';
+
+type SessionUser = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'owner' | 'member';
+};
+type Evaluation = {
+  id: string;
+  scope: 'piscine' | 'cursus';
+  item_id: string;
+  score: number;
+  outcome: 'passed' | 'revision';
+  details: AutomatedEvaluationResult | null;
+  combinedScore: number | null;
+  created_at: string;
+  effective: boolean;
+};
+type ProjectProgress = {
+  enrollments: Enrollment[];
+  evaluationRequests: EvaluationRequestSummary[];
+  piscineModules: PiscineModule[];
+  evaluations: Evaluation[];
+  effectiveGrades: EffectiveProjectGrade[];
+  stats: { experience: Experience };
+};
+
+function deadlineLabel(value: string) {
+  return new Intl.DateTimeFormat('tr-TR', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  }).format(new Date(value));
+}
+
+const stateLabels: Record<ProgressStatus, string> = {
+  locked: 'Kilitli',
+  queued: 'Sırada',
+  active: 'Çalışılıyor',
+  revision: 'Tekrar dene',
+  passed: 'Geçti',
+};
+
+export function ProjectWorkspace({
+  scope,
+  projectId,
+  profileUsername,
+}: {
+  scope: string;
+  projectId: string;
+  profileUsername?: string;
+}) {
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [data, setData] = useState<ProjectProgress | null>(null);
+  const [viewedProject, setViewedProject] = useState<ProjectData | null>(null);
+  const [repositoryUrl, setRepositoryUrl] = useState('');
+  const [result, setResult] = useState<AutomatedEvaluationResult | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(20_000),
+    ]);
+    Promise.all([
+      requestJson<{ user: SessionUser | null }>('/api/auth/me', { signal }),
+      requestJson<ProjectProgress>('/api/progress', { signal }),
+    ])
+      .then(async ([auth, progress]) => {
+        if (!active) return;
+        if (!auth.user) {
+          router.replace('/login');
+          return;
+        }
+        const viewingAnother = Boolean(
+          profileUsername &&
+          profileUsername.toLowerCase() !== auth.user.username.toLowerCase(),
+        );
+        const remote = viewingAnother
+          ? await requestJson<ProjectData>(
+              `/api/profiles/${encodeURIComponent(profileUsername!)}/projects/${encodeURIComponent(scope)}/${encodeURIComponent(projectId)}`,
+              { signal },
+            )
+          : null;
+        if (!active) return;
+        setUser(auth.user);
+        setData(progress);
+        setViewedProject(remote);
+        setError('');
+      })
+      .catch((reason: unknown) => {
+        if (!active) return;
+        if (reason instanceof ApiError && reason.status === 401)
+          router.replace('/login');
+        else
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : 'Proje bilgileri alınamadı.',
+          );
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [profileUsername, projectId, reloadKey, router, scope]);
+
+  const viewingAnother = Boolean(
+    profileUsername &&
+    user &&
+    profileUsername.toLowerCase() !== user.username.toLowerCase(),
+  );
+
+  const project = useMemo(
+    () => data?.piscineModules.find((item) => item.id === projectId) ?? null,
+    [data, projectId],
+  );
+  const ownEnrollment = data?.enrollments.find(
+    (item) => item.scope === 'piscine' && item.item_id === projectId,
+  );
+  const enrollment = viewingAnother
+    ? viewedProject?.enrollment ?? undefined
+    : ownEnrollment;
+  const ownAttempts = data?.evaluations.filter(
+    (item) => item.scope === 'piscine' && item.item_id === projectId,
+  ) ?? [];
+  const viewedAttempts = viewedProject?.marks ?? [];
+  const attempts = viewingAnother ? viewedAttempts : ownAttempts;
+  const chronologicalLatest = attempts[0];
+  const effectiveAttempt = attempts.find((item) => item.effective);
+  const effectiveGrade = data?.effectiveGrades.find(
+    (item) => item.scope === 'piscine' && item.itemId === projectId,
+  );
+  const enrolledAttempt = enrollment
+    ? attempts.find((item) => item.created_at >= enrollment.created_at)
+    : undefined;
+  const latest = enrollment
+    ? enrolledAttempt
+    : (effectiveAttempt ?? chronologicalLatest);
+  const evaluationRequest = !viewingAnother && latest
+    ? data?.evaluationRequests.find((item) => item.evaluationId === latest.id) ?? null
+    : null;
+  const historyRefreshToken = viewingAnother && viewedProject
+    ? [
+        ...viewedProject.marks.map((item) => `${item.id}:${item.outcome}:${item.combinedScore ?? ''}`),
+        ...viewedProject.reviews.map((item) => `${item.id}:${item.status}:${item.score ?? ''}`),
+      ].join('|')
+    : data
+    ? [
+        ...data.evaluations
+          .filter((item) => item.scope === 'piscine' && item.item_id === projectId)
+          .map((item) => `${item.id}:${item.outcome}:${item.combinedScore ?? ''}`),
+        ...data.evaluationRequests
+          .filter((item) => item.scope === 'piscine' && item.itemId === projectId)
+          .map((item) => `${item.id}:${item.status}`),
+      ].join('|')
+    : '';
+  const displayed = viewingAnother ? latest?.details ?? null : result ?? latest?.details ?? null;
+  const policy = gradingPolicy(projectId);
+  const score = result?.score ?? latest?.combinedScore ?? latest?.score ?? effectiveGrade?.score ?? null;
+  const awaitingPeer = viewingAnother
+    ? Boolean(enrollment?.submitted && latest && !viewedProject?.reviews.some(
+        (review) => review.evaluation_id === latest.id && review.status === 'completed',
+      ))
+    : Boolean(enrollment?.submitted && latest && evaluationRequest?.status !== 'completed');
+  const outcome = enrollment && !enrollment.submitted
+    ? 'waiting'
+    : awaitingPeer
+    ? 'waiting'
+    : result?.outcome ??
+      latest?.outcome ?? effectiveGrade?.outcome ??
+      (viewingAnother
+        ? 'waiting'
+        : project?.status === 'passed'
+        ? 'passed'
+        : project?.status === 'revision'
+          ? 'revision'
+          : 'waiting');
+  const displayStatus: ProgressStatus = viewingAnother
+    ? awaitingPeer
+      ? 'active'
+      : latest?.outcome ?? (enrollment ? 'active' : 'locked')
+    : enrollment
+      ? 'active'
+      : project?.status ?? 'locked';
+
+  async function enroll() {
+    if (viewingAnother || !project || busy || enrollment) return;
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson('/api/enrollments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'piscine', projectId: project.id }),
+      });
+      setData(await requestJson<ProjectProgress>('/api/progress'));
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'Projeye kayıt olunamadı.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function withdraw() {
+    if (viewingAnother || !project || busy || !enrollment) return;
+    if (!window.confirm(
+      `${project.title} projesinden çıkmak istediğine emin misin? Bu işlem başarısız deneme olarak kaydedilir ve retry sayısını artırır.`,
+    )) return;
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson('/api/enrollments', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'piscine', projectId: project.id }),
+      });
+      setRepositoryUrl('');
+      setResult(null);
+      setData(await requestJson<ProjectProgress>('/api/progress'));
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'Projeden çıkılamadı.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submit() {
+    if (viewingAnother || !project || busy || !repositoryUrl.trim()) return;
+    setBusy(true);
+    setError('');
+    setResult(null);
+    try {
+      const evaluation = await requestJson<AutomatedEvaluationResult>(
+        '/api/evaluate/github',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            module: project.id,
+            repositoryUrl: repositoryUrl.trim(),
+          }),
+          signal: AbortSignal.timeout(270_000),
+        },
+      );
+      setResult(evaluation);
+      try {
+        setData(await requestJson<ProjectProgress>('/api/progress'));
+      } catch {
+        setError(
+          'Sonuç kaydedildi; güncel ilerlemeyi görmek için sayfayı yenile.',
+        );
+      }
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'Değerlendirme tamamlanamadı.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openEvaluation() {
+    if (viewingAnother || !latest || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson('/api/evaluation-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ evaluationId: latest.id }),
+      });
+      setData(await requestJson<ProjectProgress>('/api/progress'));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Değerlendirme çağrısı açılamadı.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (scope !== 'piscine')
+    return (
+      <AppShell>
+        <div className="project-workspace-empty">
+          <h1>Bu proje için teslim ekranı henüz hazır değil.</h1>
+          <Link href="/cursus">Ana eğitime dön</Link>
+        </div>
+      </AppShell>
+    );
+  if (!user || !data || (viewingAnother && !viewedProject))
+    return (
+      <main className="auth-loading" aria-live="polite">
+        <span className="mini-logo"><Image className="site-mark" src="/53.png" alt="53" width={269} height={152} /></span>
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <Button onClick={() => setReloadKey((value) => value + 1)}>
+              Tekrar bağlan
+            </Button>
+          </>
+        ) : (
+          <>
+            <Spinner />
+            <p>Proje hazırlanıyor</p>
+          </>
+        )}
+      </main>
+    );
+  if (!project)
+    return (
+      <AppShell user={user}>
+        <div className="project-workspace-empty">
+          <h1>Proje bulunamadı.</h1>
+          <Link href="/piscine">Havuza dön</Link>
+        </div>
+      </AppShell>
+    );
+  if (!viewingAnother && !enrollment && !['active', 'revision', 'passed'].includes(project.status))
+    return (
+      <AppShell user={user}>
+        <div className="project-workspace-empty">
+          <span className="section-kicker">PROJECT LOCKED</span>
+          <h1>Bu proje henüz açılmadı.</h1>
+          <p>
+            Önceki projeyi tamamladığında proje ayrıntıları erişilebilir olacak.
+          </p>
+          <Link href="/projects">Projelere dön</Link>
+        </div>
+      </AppShell>
+    );
+
+  const canSubmit =
+    !viewingAnother &&
+    Boolean(enrollment) &&
+    !enrollment?.submitted &&
+    project.automated &&
+    ['active', 'revision', 'passed'].includes(project.status);
+  return (
+    <AppShell user={user} busy={busy}>
+      <div className="project-workspace">
+        <Link
+          className="project-workspace-back"
+          href={viewingAnother ? `/profiles/${encodeURIComponent(viewedProject!.profile.username)}` : '/projects'}
+        >
+          <ArrowLeft /> {viewingAnother ? `${viewedProject!.profile.displayName} profiline dön` : 'Projelere dön'}
+        </Link>
+        <div className="project-console">
+          <aside className={`project-score-card ${outcome} ${enrollment ? 'enrolled' : 'not-enrolled'}`}>
+            <div className={`project-result-summary ${outcome}`}>
+              <span>
+                {outcome === 'passed' ? (
+                  <Check />
+                ) : outcome === 'revision' ? (
+                  <X />
+                ) : (
+                  <Clock3 />
+                )}
+                {outcome === 'waiting'
+                  ? viewingAnother
+                    ? enrollment
+                      ? 'BEKLENİYOR'
+                      : 'KAYIT YOK'
+                    : enrollment
+                      ? 'BEKLENİYOR'
+                      : 'AVAILABLE'
+                  : outcome === 'passed'
+                    ? 'SUCCESS'
+                    : 'FAILED'}
+              </span>
+              <strong>
+                {score ?? '—'}
+                {score !== null ? (
+                  <small>/{displayed?.maxScore ?? policy.maxScore}</small>
+                ) : null}
+              </strong>
+              <p>
+                Geçme notu {displayed?.passScore ?? policy.passScore}
+              </p>
+            </div>
+            <p className="project-effort">Bireysel · about {project.durationDays ?? 3} days · {project.xp ?? 0} XP</p>
+            {project.subjectUrl ? (
+              <a href={project.subjectUrl} target="_blank" rel="noreferrer">
+                subject.pdf <ChevronRight />
+              </a>
+            ) : null}
+            {!viewingAnother && !enrollment ? (
+              <Button
+                className="project-enroll-action"
+                disabled={busy}
+                onClick={enroll}
+              >
+                {busy ? <Spinner /> : null}
+                {project.status === 'passed' || outcome === 'revision'
+                  ? 'Tekrar dene'
+                  : 'Projeye kayıt ol'}
+              </Button>
+            ) : null}
+            {!viewingAnother && enrollment ? (
+              <Button
+                className="project-withdraw-action"
+                disabled={busy}
+                onClick={withdraw}
+              >
+                {busy ? <Spinner /> : null}
+                Projeden çık
+              </Button>
+            ) : null}
+            {error ? (
+              <small className="project-enroll-error" role="alert">
+                {error}
+              </small>
+            ) : null}
+          </aside>
+
+          <section className="project-console-main">
+            <header>
+              <div>
+                <span className="section-kicker">PISCINE / PROJECT</span>
+                <h1>{project.title}</h1>
+                <p>{project.summary}</p>
+              </div>
+              {enrollment ? <Badge
+                className={`status-badge status-${displayStatus}`}
+                variant="outline"
+              >
+                {viewingAnother && awaitingPeer ? 'Değerlendirme bekliyor' : stateLabels[displayStatus]}
+              </Badge> : null}
+            </header>
+            <div className="project-private-strip">
+              <strong>@{viewingAnother ? viewedProject!.profile.username : user.username}</strong>
+              <span>
+                {viewingAnother
+                  ? `${viewedProject!.profile.displayName} kullanıcısının salt okunur proje görünümü.`
+                  : enrollment
+                  ? 'Bu teslim ve kaynak arşivi yalnızca hesabına aittir.'
+                  : 'Projeyi inceleyebilir, hazır olduğunda sol taraftan kayıt olabilirsin.'}
+              </span>
+              <b>
+                {viewingAnother
+                  ? awaitingPeer
+                    ? 'Değerlendirme bekliyor'
+                    : outcome === 'passed'
+                      ? 'Tamamlandı'
+                      : outcome === 'revision'
+                        ? 'Başarısız'
+                        : enrollment
+                          ? 'Kayıtlı'
+                          : 'Kayıt yok'
+                  : enrollment
+                    ? enrollment.submitted
+                      ? 'Teslim edildi'
+                      : 'Kayıtlı · Bekliyor'
+                    : project.status === 'passed'
+                      ? 'Tamamlandı'
+                      : !enrollment
+                    ? 'Kayıt bekliyor'
+                    : 'Kayıt bekliyor'}
+              </b>
+            </div>
+            {enrollment?.deadline_at ? <p className="project-deadline">Son teslim: {deadlineLabel(enrollment.deadline_at)} · yaklaşık 3 gün</p> : null}
+            {viewingAnother ? (
+              <div className="project-readonly-panel">
+                <span className="section-kicker">READ ONLY</span>
+                <strong>Öğrencinin proje kaydı ve değerlendirme geçmişi</strong>
+                <p>Bu görünümden kayıt, teslim, retry veya değerlendirme işlemi yapılamaz.</p>
+              </div>
+            ) : (
+            <div className={`project-submit-panel ${!canSubmit ? 'disabled' : ''}`}>
+              <div>
+                <span className="section-kicker">PROJECT SUBMISSION</span>
+                <h2>{project.id} GitHub deposunu teslim et</h2>
+                <p>
+                  Public GitHub deponu gönder. Sistem son commit&apos;i sabitler,
+                  subject dışı dosyaları eler ve projeyi sunucuda test eder.
+                </p>
+              </div>
+              {project.status === 'locked' || project.status === 'queued' ? (
+                <p className="project-submit-notice">
+                  Önceki C modülü tamamlandığında teslim açılır.
+                </p>
+              ) : project.status === 'passed' && !enrollment ? (
+                <p className="project-submit-notice passed">
+                  <Check /> Bu proje tamamlandı.
+                </p>
+              ) : !project.automated ? (
+                <p className="project-submit-notice">
+                  Otomatik test motoru hazırlanıyor.
+                </p>
+              ) : !enrollment ? (
+                <p className="project-submit-notice">
+                  Teslim alanını açmak için önce projeye kayıt ol.
+                </p>
+              ) : enrollment.submitted ? (
+                <div className="project-submit-actions project-evaluation-open">
+                  {!evaluationRequest ? (
+                    <Button disabled={busy || !latest} onClick={openEvaluation}>
+                      {busy ? <Spinner /> : <Clock3 />}
+                      Değerlendirmeye aç
+                    </Button>
+                  ) : evaluationRequest.status === 'open' ? (
+                    <p className="project-submit-notice">Değerlendirme çağrısı açık · başka bir öğrencinin üstlenmesi bekleniyor.</p>
+                  ) : evaluationRequest.status === 'claimed' ? (
+                    <p className="project-submit-notice">{evaluationRequest.reviewerName} değerlendirmeyi üstlendi.</p>
+                  ) : (
+                    <p className="project-submit-notice passed"><Check /> Değerlendirme tamamlandı.</p>
+                  )}
+                </div>
+              ) : (
+                <div className="project-submit-actions github-submission-actions">
+                  <label htmlFor="github-repository-url">
+                    <GitBranch />
+                    <span>Public GitHub deposu</span>
+                  </label>
+                  <input
+                    id="github-repository-url"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="url"
+                    disabled={busy}
+                    placeholder={`https://github.com/kullanici/${project.id}`}
+                    value={repositoryUrl}
+                    onChange={(event) => setRepositoryUrl(event.target.value)}
+                  />
+                  <small>Depo adı <b>{project.id}</b> olmalı. README ve Git dosyaları nota dahil edilmez.</small>
+                  <Button disabled={busy || !repositoryUrl.trim()} onClick={submit}>
+                    {busy ? <Spinner /> : <GitBranch />}
+                    {busy ? 'Test ediliyor…' : 'Teslim et ve test et'}
+                  </Button>
+                </div>
+              )}
+              {result?.repositoryUrl && result.commitSha ? (
+                <p className="project-file-note github-commit-note">
+                  Test edilen commit: <code>{result.commitSha.slice(0, 12)}</code> · {result.repositoryUrl}
+                </p>
+              ) : null}
+              {error ? (
+                <p className="submission-error" role="alert">
+                  <X />
+                  {error}
+                </p>
+              ) : null}
+            </div>
+            )}
+            <ProjectHistoryPanel
+              username={viewingAnother ? viewedProject!.profile.username : user.username}
+              scope="piscine"
+              projectId={project.id}
+              refreshToken={historyRefreshToken}
+            />
+          </section>
+        </div>
+      </div>
+    </AppShell>
+  );
+}

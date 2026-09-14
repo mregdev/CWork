@@ -1,0 +1,53 @@
+[CmdletBinding()]
+param([string]$Name = '')
+
+. (Join-Path $PSScriptRoot 'common.ps1')
+Assert-CWorkAdministrator
+if (-not $Name) { $Name = (Read-Host 'VPN kullanici adi (ornek: mreg)').Trim() }
+if ($Name -notmatch '^[A-Za-z0-9_-]{2,32}$') { throw 'Kullanici adi 2-32 karakter olmali; yalnizca harf, rakam, _ ve - kullanilabilir.' }
+
+$settingsPath = Join-Path (Get-CWorkRoot) '.vds\wireguard\server.json'
+$original = Get-Content -LiteralPath $settingsPath -Raw
+$settings = $original | ConvertFrom-Json
+if (@($settings.peers) | Where-Object { $_.name -ieq $Name }) { throw 'Bu adla bir VPN kullanicisi zaten var.' }
+
+$used = @($settings.peers) | ForEach-Object { [int](($_.address -split '\.')[3]) }
+$lastOctet = 2..254 | Where-Object { $used -notcontains $_ } | Select-Object -First 1
+if (-not $lastOctet) { throw 'VPN adres havuzu dolu.' }
+$clientAddress = "10.53.0.$lastOctet"
+$wg = Get-CWorkWgExe
+$clientPrivate = (& $wg genkey).Trim()
+$clientPublic = ($clientPrivate | & $wg pubkey).Trim()
+$preshared = (& $wg genpsk).Trim()
+if (-not $clientPrivate -or -not $clientPublic -or -not $preshared) { throw 'WireGuard anahtarlari olusturulamadi.' }
+
+$peer = [pscustomobject]@{ name = $Name; address = $clientAddress; publicKey = $clientPublic; presharedKey = $preshared; createdAt = (Get-Date).ToUniversalTime().ToString('o') }
+$settings.peers = @($settings.peers) + $peer
+try {
+    Save-CWorkWireGuardSettings -Settings $settings
+    Update-CWorkWireGuardTunnel
+} catch {
+    Set-Content -LiteralPath $settingsPath -Value $original -Encoding UTF8
+    try { Update-CWorkWireGuardTunnel } catch {}
+    throw
+}
+
+$clientDirectory = Join-Path (Get-CWorkRoot) '.vds\vpn-clients'
+New-Item -ItemType Directory -Path $clientDirectory -Force | Out-Null
+$clientPath = Join-Path $clientDirectory "$Name.conf"
+@"
+[Interface]
+PrivateKey = $clientPrivate
+Address = $clientAddress/32
+
+[Peer]
+PublicKey = $($settings.serverPublicKey)
+PresharedKey = $preshared
+Endpoint = $($settings.publicIp):$($settings.listenPort)
+AllowedIPs = $($settings.serverAddress)/32
+PersistentKeepalive = 25
+"@ | Set-Content -LiteralPath $clientPath -Encoding ASCII
+& icacls.exe $clientPath /inheritance:r /grant:r "${env:USERNAME}:F" 'Administrators:F' 'SYSTEM:F' | Out-Null
+Write-Host "VPN kullanicisi eklendi: $Name ($clientAddress)" -ForegroundColor Green
+Write-Host "Arkadasina yalnizca su dosyayi guvenli bicimde ver: $clientPath" -ForegroundColor Yellow
+Write-Host 'Dosyayi WireGuard uygulamasinda Import tunnel(s) from file ile ice aktarip Activate secmelidir.'

@@ -1,0 +1,103 @@
+[CmdletBinding()]
+param([switch]$Quiet)
+
+. (Join-Path $PSScriptRoot 'common.ps1')
+Assert-CWorkAdministrator
+
+$root = Get-CWorkRoot
+$config = Get-CWorkConfig
+$statePath = Join-Path $root '.vds\state.json'
+$tokenPath = Join-Path $root '.vds\setup-token.txt'
+$logDirectory = Join-Path $root '.vds\logs'
+$node = (Get-Command node.exe -ErrorAction Stop).Source
+$existingState = Get-CWorkState
+
+$wireGuardService = Get-Service -Name 'WireGuardTunnel$CWork53' -ErrorAction SilentlyContinue
+if (-not $wireGuardService) { throw 'CWork53 WireGuard servisi bulunamadi. Kurulum.ps1 dosyasini yeniden calistirin.' }
+if ($wireGuardService.Status -ne 'Running') { Start-Service -Name 'WireGuardTunnel$CWork53' }
+$vpnReady = $false
+for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    if (Get-NetIPAddress -AddressFamily IPv4 -IPAddress '10.53.0.1' -ErrorAction SilentlyContinue) { $vpnReady = $true; break }
+    Start-Sleep -Seconds 1
+}
+if (-not $vpnReady) { throw 'WireGuard VPN adresi hazir olmadi. WireGuard servis gunlugunu kontrol edin.' }
+
+if ($existingState) {
+    $allAlive = $true
+    foreach ($entry in @($existingState.processes)) {
+        if (-not (Test-CWorkProcessIdentity -Entry $entry)) { $allAlive = $false }
+    }
+    if ($allAlive -and (Test-CWorkHttp -Uri 'http://127.0.0.1:3000/login') -and (Test-CWorkHttp -Uri 'http://127.0.0.1:43142/health')) {
+        if (-not $Quiet) { Write-Host "CWork 53 zaten acik: $($config.publicUrl)" -ForegroundColor Green }
+        exit 0
+    }
+    & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet
+}
+
+$requiredPorts = @(80, 3000, 43142)
+if ($config.secureTransport) { $requiredPorts += 443 }
+foreach ($port in $requiredPorts) {
+    $owner = Get-CWorkPortOwner -Port $port
+    if ($owner) { throw "$port numarali port baska bir islem tarafindan kullaniliyor (PID $owner)." }
+}
+
+if (-not (Test-Path -LiteralPath (Join-Path $root 'dist\server\wrangler.json') -PathType Leaf)) {
+    throw 'Uretim derlemesi bulunamadi. Kurulum.ps1 dosyasini yeniden calistirin.'
+}
+if (-not (Test-Path -LiteralPath $tokenPath -PathType Leaf)) {
+    throw 'Ilk yonetici kurulum anahtari bulunamadi. Kurulum.ps1 dosyasini yeniden calistirin.'
+}
+
+New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+$token = (Get-Content -LiteralPath $tokenPath -Raw).Trim()
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$started = @()
+
+try {
+    $runner = Start-Process -FilePath $node -ArgumentList @((Join-Path $root 'tools\evaluator-server.mjs')) `
+        -WorkingDirectory $root -RedirectStandardOutput (Join-Path $logDirectory "runner-$stamp.out.log") `
+        -RedirectStandardError (Join-Path $logDirectory "runner-$stamp.err.log") -WindowStyle Hidden -PassThru
+    $started += [pscustomobject]@{ name = 'runner'; pid = $runner.Id; startedAt = $runner.StartTime.ToUniversalTime().ToString('o') }
+
+    $wrangler = Join-Path $root 'node_modules\wrangler\bin\wrangler.js'
+    $webArguments = @(
+        $wrangler, 'dev', '--config', (Join-Path $root 'dist\server\wrangler.json'),
+        '--ip', '127.0.0.1', '--port', '3000', '--persist-to', (Join-Path $root '.wrangler\state'),
+        '--var', "CWORK_SETUP_TOKEN:$token"
+    )
+    $web = Start-Process -FilePath $node -ArgumentList $webArguments -WorkingDirectory $root `
+        -RedirectStandardOutput (Join-Path $logDirectory "web-$stamp.out.log") `
+        -RedirectStandardError (Join-Path $logDirectory "web-$stamp.err.log") -WindowStyle Hidden -PassThru
+    $started += [pscustomobject]@{ name = 'web'; pid = $web.Id; startedAt = $web.StartTime.ToUniversalTime().ToString('o') }
+
+    $caddy = Join-Path $root '.vds\bin\caddy.exe'
+    $proxy = Start-Process -FilePath $caddy -ArgumentList @('run', '--config', (Join-Path $root '.vds\Caddyfile'), '--adapter', 'caddyfile') `
+        -WorkingDirectory $root -RedirectStandardOutput (Join-Path $logDirectory "caddy-$stamp.out.log") `
+        -RedirectStandardError (Join-Path $logDirectory "caddy-$stamp.err.log") -WindowStyle Hidden -PassThru
+    $started += [pscustomobject]@{ name = 'caddy'; pid = $proxy.Id; startedAt = $proxy.StartTime.ToUniversalTime().ToString('o') }
+
+    [pscustomobject]@{ startedAt = (Get-Date).ToUniversalTime().ToString('o'); processes = $started } |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $statePath -Encoding UTF8
+
+    $webReady = $false
+    $runnerReady = $false
+    for ($attempt = 0; $attempt -lt 45; $attempt++) {
+        if (-not $webReady) { $webReady = Test-CWorkHttp -Uri 'http://127.0.0.1:3000/login' -TimeoutSec 2 }
+        if (-not $runnerReady) { $runnerReady = Test-CWorkHttp -Uri 'http://127.0.0.1:43142/health' -TimeoutSec 3 }
+        if ($webReady -and $runnerReady) { break }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $webReady) { throw 'Web uygulamasi zamaninda acilmadi. .vds\logs klasorunu kontrol edin.' }
+    if (-not $runnerReady) { throw 'Guvenli test motoru acilmadi. WSL2 ve Bubblewrap kurulumunu kontrol edin.' }
+
+    if (-not $Quiet) {
+        Write-Host "CWork 53 hazir: $($config.publicUrl)" -ForegroundColor Green
+        Write-Host 'Genel internete yalnizca WireGuard UDP portu acik olmali. TCP 80/443/3000/43142 kapali kalmalidir.'
+    }
+} catch {
+    foreach ($entry in $started) {
+        if (Test-CWorkProcessIdentity -Entry $entry) { Stop-CWorkProcessTree -ProcessId ([int]$entry.pid) }
+    }
+    Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+    throw
+}

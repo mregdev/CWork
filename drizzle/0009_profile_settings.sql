@@ -1,0 +1,5 @@
+ALTER TABLE users ADD COLUMN evaluation_points INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE users ADD COLUMN location_city TEXT;
+ALTER TABLE users ADD COLUMN location_visible INTEGER NOT NULL DEFAULT 0;
+
+PRAGMA optimize;

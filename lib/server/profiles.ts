@@ -1,0 +1,271 @@
+import { getDb } from './db';
+import { normalizeUsername } from './auth';
+import { projectInfo } from '../project-reviews';
+import { isRunnerResult } from '../evaluation-feedback';
+import type {
+  Mark,
+  PeerReview,
+  PublicProfile,
+  ReviewAssignment,
+  EvaluationHistoryItem,
+} from '../profile-types';
+import { gradeDecisions } from './combined-grades';
+import { userExperience } from './experience';
+import {
+  normalizeProfileColor,
+  normalizeProfileTheme,
+} from '../profile-appearance';
+import { effectiveProjectGrades } from './effective-grades';
+
+export class ProfileError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+export function parseSaved<T>(value: string | null, fallback: T): T {
+  try {
+    return value ? (JSON.parse(value) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+export async function listProfiles() {
+  const rows = await getDb()
+    .prepare(`SELECT id, username, display_name AS displayName,
+    created_at AS createdAt,
+    EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'cursus' AND p.item_id = 'm0' AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess,
+    evaluation_points AS evaluationPoints,
+    profile_theme AS profileTheme,
+    profile_color AS profileColor,
+    profile_staff AS profileStaff,
+    profile_admin AS profileAdmin
+    FROM users ORDER BY display_name, id`)
+    .all<PublicProfile>();
+  const profiles = await Promise.all(
+    rows.results.map(async (profile) => {
+      const experience = await userExperience(profile.id);
+      return {
+        ...profile,
+        cursusAccess: Boolean(profile.cursusAccess),
+        evaluationPoints: Number(profile.evaluationPoints ?? 50),
+        profileTheme: normalizeProfileTheme(profile.profileTheme),
+        profileColor: normalizeProfileColor(profile.profileColor),
+        profileStaff: Boolean(profile.profileStaff),
+        profileAdmin: Boolean(profile.profileAdmin),
+        level: experience.level,
+        xp: experience.xp,
+      };
+    }),
+  );
+  return profiles.sort(
+    (left, right) =>
+      (right.level ?? 0) - (left.level ?? 0) ||
+      (right.xp ?? 0) - (left.xp ?? 0) ||
+      left.displayName.localeCompare(right.displayName, 'tr'),
+  );
+}
+export async function findProfile(username: string) {
+  const profile = await getDb()
+    .prepare(`SELECT id, username, display_name AS displayName, created_at AS createdAt,
+    EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'cursus' AND p.item_id = 'm0' AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess,
+    evaluation_points AS evaluationPoints,
+    profile_theme AS profileTheme,
+    profile_color AS profileColor,
+    profile_staff AS profileStaff,
+    profile_admin AS profileAdmin
+    FROM users WHERE username_normalized = ?`)
+    .bind(normalizeUsername(username))
+    .first<PublicProfile>();
+  if (!profile) throw new ProfileError('Profil bulunamadı.', 404);
+  return {
+    ...profile,
+    cursusAccess: Boolean(profile.cursusAccess),
+    evaluationPoints: Number(profile.evaluationPoints ?? 50),
+    profileTheme: normalizeProfileTheme(profile.profileTheme),
+    profileColor: normalizeProfileColor(profile.profileColor),
+    profileStaff: Boolean(profile.profileStaff),
+    profileAdmin: Boolean(profile.profileAdmin),
+  };
+}
+export async function profileMarks(
+  userId: string,
+  scope?: string,
+  projectId?: string,
+): Promise<Mark[]> {
+  const statement = getDb()
+    .prepare(`SELECT id, scope, item_id, exercise_id, COALESCE(display_score, score) AS score, outcome, summary, reviewer, created_at, details_json,
+    EXISTS(SELECT 1 FROM evaluation_archives a WHERE a.evaluation_id = evaluations.id) AS hasArchive
+    FROM evaluations WHERE user_id = ? ${scope ? 'AND scope = ? AND item_id = ?' : ''}
+    ORDER BY created_at DESC, id DESC`);
+  const result = await (
+    scope ? statement.bind(userId, scope, projectId) : statement.bind(userId)
+  ).all<
+    Omit<Mark, 'title' | 'details' | 'peerScore' | 'combinedScore'> & {
+      details_json: string | null;
+    }
+  >();
+  const [decisions, effectiveGrades] = await Promise.all([
+    gradeDecisions(userId),
+    effectiveProjectGrades(userId),
+  ]);
+  const effectiveIds = new Set(
+    effectiveGrades.map((grade) => grade.evaluationId),
+  );
+  const actionRows = await getDb()
+    .prepare(`SELECT a.evaluation_id,a.action,a.score_override,a.reason
+    FROM evaluation_admin_actions a JOIN evaluations e ON e.id=a.evaluation_id WHERE e.user_id=?`)
+    .bind(userId)
+    .all<{
+      evaluation_id: string;
+      action: 'invalidated' | 'cheating';
+      score_override: number;
+      reason: string;
+    }>();
+  const actions = new Map(
+    actionRows.results.map((row) => [row.evaluation_id, row]),
+  );
+  const totals = new Map<string, number>();
+  for (const mark of result.results) {
+    const key = `${mark.scope}:${mark.item_id}`;
+    totals.set(key, (totals.get(key) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return result.results.map(({ details_json, ...mark }) => {
+    const candidate = parseSaved<unknown>(details_json, null);
+    const info = projectInfo(mark.scope, mark.item_id);
+    const details = isRunnerResult(candidate, mark.item_id) ? candidate : null;
+    const decision = decisions.get(mark.id);
+    const action = actions.get(mark.id);
+    const key = `${mark.scope}:${mark.item_id}`;
+    const position = seen.get(key) ?? 0;
+    seen.set(key, position + 1);
+    return {
+      ...mark,
+      score: action?.score_override ?? mark.score,
+      hasArchive: Boolean(mark.hasArchive),
+      outcome: action ? 'revision' : (decision?.outcome ?? mark.outcome),
+      title: info?.title ?? mark.item_id,
+      details,
+      peerScore: action ? null : (decision?.peer_score ?? null),
+      combinedScore: action ? null : (decision?.score ?? null),
+      decisionReason: action?.reason ?? decision?.reason ?? null,
+      moderationAction: action?.action ?? null,
+      moderationReason: action?.reason ?? null,
+      attemptNumber: (totals.get(key) ?? 1) - position,
+      effective: effectiveIds.has(mark.id),
+    };
+  });
+}
+type ReviewRow = Omit<PeerReview, 'rubric' | 'answers' | 'feedback'> & {
+  rubric_json: string;
+  answers_json: string | null;
+  feedback_json: string | null;
+};
+export async function projectPeerReviews(
+  userId: string,
+  scope: string,
+  projectId: string,
+): Promise<PeerReview[]> {
+  const result = await getDb()
+    .prepare(`SELECT r.*, u.username AS reviewerUsername, u.display_name AS reviewerName,
+    q.id AS sessionId
+    FROM peer_reviews r JOIN evaluations e ON e.id = r.evaluation_id JOIN users u ON u.id = r.reviewer_id
+    LEFT JOIN evaluation_requests q ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
+    WHERE e.user_id = ? AND e.scope = ? AND e.item_id = ? ORDER BY r.created_at DESC, r.id DESC`)
+    .bind(userId, scope, projectId)
+    .all<ReviewRow>();
+  return result.results.map(
+    ({ rubric_json, answers_json, feedback_json, ...row }) => ({
+      ...row,
+      rubric: parseSaved(rubric_json, {
+        version: 'unavailable',
+        title: 'Kontrol listesi okunamadı',
+        criteria: [],
+      }),
+      answers: parseSaved(answers_json, null),
+      feedback: parseSaved(feedback_json, null),
+    }),
+  );
+}
+export async function assignedReviews(
+  userId: string,
+): Promise<ReviewAssignment[]> {
+  const result = await getDb()
+    .prepare(`SELECT r.id, r.status, r.created_at, e.scope, e.item_id, u.username, u.display_name AS displayName,
+    q.id AS sessionId
+    FROM peer_reviews r JOIN evaluations e ON e.id = r.evaluation_id JOIN users u ON u.id = e.user_id
+    LEFT JOIN evaluation_requests q ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
+    WHERE r.reviewer_id = ?
+      AND (e.scope != 'piscine' OR q.status IN ('claimed','completed'))
+    ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC`)
+    .bind(userId)
+    .all<Omit<ReviewAssignment, 'title'>>();
+  return result.results.map((row) => ({
+    ...row,
+    title: projectInfo(row.scope, row.item_id)?.title ?? row.item_id,
+  }));
+}
+
+type EvaluationHistoryRow = {
+  id: string;
+  evaluation_id: string;
+  reviewer_id: string;
+  owner_id: string;
+  scope: 'piscine' | 'cursus';
+  item_id: string;
+  status: 'pending' | 'completed';
+  score: number | null;
+  created_at: string;
+  completed_at: string | null;
+  owner_username: string;
+  owner_name: string;
+  reviewer_username: string;
+  reviewer_name: string;
+  sessionId: string | null;
+};
+
+/** Both sides of the signed-in learner's peer-evaluation history. */
+export async function evaluationHistory(
+  userId: string,
+): Promise<EvaluationHistoryItem[]> {
+  const result = await getDb()
+    .prepare(`SELECT r.id,r.evaluation_id,r.reviewer_id,e.user_id AS owner_id,
+      e.scope,e.item_id,r.status,r.score,r.created_at,r.completed_at,
+      owner.username AS owner_username,owner.display_name AS owner_name,
+      reviewer.username AS reviewer_username,reviewer.display_name AS reviewer_name,
+      q.id AS sessionId
+      FROM peer_reviews r
+      JOIN evaluations e ON e.id=r.evaluation_id
+      JOIN users owner ON owner.id=e.user_id
+      JOIN users reviewer ON reviewer.id=r.reviewer_id
+      LEFT JOIN evaluation_requests q
+        ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
+      WHERE (e.user_id=? OR r.reviewer_id=?)
+        AND (e.scope!='piscine' OR q.status IN ('claimed','completed'))
+      ORDER BY COALESCE(r.completed_at,r.created_at) DESC,r.id DESC`)
+    .bind(userId, userId)
+    .all<EvaluationHistoryRow>();
+
+  return result.results.map((row) => {
+    const received = row.owner_id === userId;
+    return {
+      id: row.id,
+      evaluationId: row.evaluation_id,
+      direction: received ? 'received' : 'given',
+      counterpartId: received ? row.reviewer_id : row.owner_id,
+      username: received ? row.reviewer_username : row.owner_username,
+      displayName: received ? row.reviewer_name : row.owner_name,
+      scope: row.scope,
+      item_id: row.item_id,
+      title: projectInfo(row.scope, row.item_id)?.title ?? row.item_id,
+      status: row.status,
+      score: row.score,
+      created_at: row.created_at,
+      completed_at: row.completed_at,
+      sessionId: row.sessionId,
+    };
+  });
+}

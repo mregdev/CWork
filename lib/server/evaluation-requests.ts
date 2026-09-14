@@ -1,0 +1,47 @@
+import { getDb } from './db';
+import { projectInfo } from '../project-reviews';
+import type { EvaluationRequestSummary } from '../profile-types';
+
+type RequestRow = Omit<EvaluationRequestSummary, 'title'>;
+
+function titled(row: RequestRow): EvaluationRequestSummary {
+  return {
+    ...row,
+    title: projectInfo(row.scope, row.itemId)?.title ?? row.itemId,
+  };
+}
+
+export async function visibleEvaluationRequests(userId: string) {
+  const rows = await getDb().prepare(`SELECT q.id, q.evaluation_id AS evaluationId,
+    q.owner_id AS ownerId, owner.username, owner.display_name AS displayName,
+    q.reviewer_id AS reviewerId, reviewer.username AS reviewerUsername,
+    reviewer.display_name AS reviewerName, e.scope, e.item_id AS itemId,
+    q.status, q.created_at AS createdAt, q.claimed_at AS claimedAt,
+    q.completed_at AS completedAt
+    FROM evaluation_requests q
+    JOIN evaluations e ON e.id=q.evaluation_id
+    JOIN users owner ON owner.id=q.owner_id
+    LEFT JOIN users reviewer ON reviewer.id=q.reviewer_id
+    WHERE q.status='open' OR q.owner_id=? OR q.reviewer_id=?
+    ORDER BY CASE q.status WHEN 'open' THEN 0 WHEN 'claimed' THEN 1 ELSE 2 END,
+      q.created_at DESC`)
+    .bind(userId, userId).all<RequestRow>();
+  return rows.results.map(titled);
+}
+
+export async function projectEvaluationRequests(userId: string, scope: string, itemId: string) {
+  const rows = await getDb().prepare(`SELECT q.id, q.evaluation_id AS evaluationId,
+    q.owner_id AS ownerId, owner.username, owner.display_name AS displayName,
+    q.reviewer_id AS reviewerId, reviewer.username AS reviewerUsername,
+    reviewer.display_name AS reviewerName, e.scope, e.item_id AS itemId,
+    q.status, q.created_at AS createdAt, q.claimed_at AS claimedAt,
+    q.completed_at AS completedAt
+    FROM evaluation_requests q
+    JOIN evaluations e ON e.id=q.evaluation_id
+    JOIN users owner ON owner.id=q.owner_id
+    LEFT JOIN users reviewer ON reviewer.id=q.reviewer_id
+    WHERE q.owner_id=? AND e.scope=? AND e.item_id=?
+    ORDER BY q.created_at DESC`)
+    .bind(userId, scope, itemId).all<RequestRow>();
+  return rows.results.map(titled);
+}
