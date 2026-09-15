@@ -281,20 +281,12 @@ http://${VpnAddress}:80 {
 function Register-CWorkStartupTask {
     param([string]$ScriptPath)
     $account = "$env:USERDOMAIN\$env:USERNAME"
-    $credential = Get-Credential -UserName $account -Message 'CWork 53 sunucu acilisinda otomatik baslasin diye bu Windows hesabinin parolasini girin.'
-    if (-not $credential) { throw 'Otomatik baslatma gorevi icin Windows kimlik bilgisi gerekli.' }
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($credential.Password)
-    $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
-    try {
-        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -Quiet"
-        $trigger = New-ScheduledTaskTrigger -AtStartup
-        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan)
-        Register-ScheduledTask -TaskName 'CWork53' -Action $action -Trigger $trigger -Settings $settings `
-            -User $credential.UserName -Password $plain -RunLevel Highest -Force | Out-Null
-    } finally {
-        if ($pointer -and $pointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
-        $plain = $null
-    }
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -Quiet"
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
+    $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan)
+    Register-ScheduledTask -TaskName 'CWork53' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+    Write-Host 'CWork 53 parola gerektirmeden bu yonetici oturum actiginda otomatik baslayacak.'
 }
 
 $os = Get-CimInstance Win32_OperatingSystem

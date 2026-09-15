@@ -58,7 +58,7 @@ Kurulum Windows sürümü ve WSL2'yi denetler; Node.js, Git, Caddy, WireGuard, U
 
 WSL özellikleri ilk kez etkinleştiriliyorsa kurulum `3010` koduyla yeniden başlatma ister. VDS'yi yeniden başlatıp aynı komutu tekrar çalıştırın.
 
-Otomatik başlatma görevi için Windows hesap parolanız sorulur. Parola yalnızca Windows Görev Zamanlayıcı'ya kaydedilir. Görev istemiyorsanız ilk kurulum komutuna `-SkipStartupTask` ekleyebilirsiniz.
+CWork 53 otomatik başlatma görevi parola istemez. Güvenli test motorundaki Ubuntu dağıtımı bu Windows kullanıcısına bağlı olduğu için görev, aynı yönetici VDS'de oturum açtığında otomatik çalışır. RDP penceresini yalnızca kapatmak veya bağlantıyı kesmek siteyi durdurmaz; **Oturumu kapat** işlemi site işlemlerini sonlandırabilir. Sunucu yeniden başladıktan sonra yönetici hesabıyla bir kez oturum açın. Görev istemiyorsanız ilk kurulum komutuna `-SkipStartupTask` ekleyebilirsiniz.
 
 ## 5. Kendinize ve arkadaşlarınıza VPN erişimi verme
 
