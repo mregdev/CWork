@@ -162,7 +162,8 @@ export async function profileMarks(
       evaluationPending: Boolean(
         !action && mark.scope === 'piscine' &&
         ((evaluation_status === 'open' || evaluation_status === 'claimed') ||
-          (details_json !== null && mark.outcome === 'passed' && !decision))
+          (details_json !== null && mark.outcome === 'passed' &&
+            (!decision || decision.feedback_at === null)))
       ),
     };
   });
@@ -175,7 +176,14 @@ export function redactPendingEvaluationScores(
   if (allowAutomatedScore) return marks;
   return marks.map((mark) =>
     mark.evaluationPending
-      ? { ...mark, score: null, peerScore: null, combinedScore: null }
+      ? {
+          ...mark,
+          score: null,
+          peerScore: null,
+          combinedScore: null,
+          details: null,
+          summary: 'Otomatik test tamamlandı. Nihai sonuç için iki tarafın değerlendirme mesajları bekleniyor.',
+        }
       : mark,
   );
 }
@@ -240,6 +248,7 @@ type EvaluationHistoryRow = {
   score: number | null;
   created_at: string;
   completed_at: string | null;
+  feedback_at: string | null;
   owner_username: string;
   owner_name: string;
   reviewer_username: string;
@@ -253,7 +262,7 @@ export async function evaluationHistory(
 ): Promise<EvaluationHistoryItem[]> {
   const result = await getDb()
     .prepare(`SELECT r.id,r.evaluation_id,r.reviewer_id,e.user_id AS owner_id,
-      e.scope,e.item_id,r.status,r.score,r.created_at,r.completed_at,
+      e.scope,e.item_id,r.status,r.score,r.created_at,r.completed_at,r.feedback_at,
       owner.username AS owner_username,owner.display_name AS owner_name,
       reviewer.username AS reviewer_username,reviewer.display_name AS reviewer_name,
       q.id AS sessionId
@@ -271,6 +280,7 @@ export async function evaluationHistory(
 
   return result.results.map((row) => {
     const received = row.owner_id === userId;
+    const awaitingConversationReply = row.scope === 'piscine' && row.feedback_at === null;
     return {
       id: row.id,
       evaluationId: row.evaluation_id,
@@ -281,8 +291,8 @@ export async function evaluationHistory(
       scope: row.scope,
       item_id: row.item_id,
       title: projectInfo(row.scope, row.item_id)?.title ?? row.item_id,
-      status: row.status,
-      score: row.score,
+      status: awaitingConversationReply ? 'pending' as const : row.status,
+      score: awaitingConversationReply ? null : row.score,
       created_at: row.created_at,
       completed_at: row.completed_at,
       sessionId: row.sessionId,

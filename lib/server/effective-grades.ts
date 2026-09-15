@@ -22,6 +22,7 @@ type GradeRow = {
   created_at: string;
   decision_score: number | null;
   decision_outcome: 'passed' | 'revision' | null;
+  feedback_at: string | null;
   moderation_action: 'invalidated' | 'cheating' | null;
   score_override: number | null;
   moderation_created_at: string | null;
@@ -42,11 +43,12 @@ function finalizedOutcome(row: GradeRow): 'passed' | 'revision' {
 function awaitingPeerDecision(row: GradeRow) {
   if (
     row.scope !== 'piscine' || row.outcome !== 'passed' ||
-    row.decision_outcome !== null || row.moderation_action ||
+    row.moderation_action ||
     row.details_json === null
   ) return false;
   try {
-    return isRunnerResult(JSON.parse(row.details_json), row.item_id);
+    return isRunnerResult(JSON.parse(row.details_json), row.item_id) &&
+      (row.decision_outcome === null || row.feedback_at === null);
   } catch {
     return false;
   }
@@ -66,11 +68,12 @@ export async function effectiveProjectGrades(
     .prepare(
       `SELECT e.id,e.scope,e.item_id,COALESCE(e.display_score,e.score) AS score,
        e.outcome,e.details_json,e.created_at,
-       d.score AS decision_score,d.outcome AS decision_outcome,
+       d.score AS decision_score,d.outcome AS decision_outcome,r.feedback_at,
        a.action AS moderation_action,a.score_override,
        a.created_at AS moderation_created_at
        FROM evaluations e
        LEFT JOIN evaluation_decisions d ON d.evaluation_id=e.id
+       LEFT JOIN peer_reviews r ON r.id=d.peer_review_id
        LEFT JOIN evaluation_admin_actions a ON a.evaluation_id=e.id
        WHERE e.user_id=?
        ORDER BY e.created_at DESC,e.id DESC`,
@@ -88,9 +91,9 @@ export async function effectiveProjectGrades(
 
   const grades: EffectiveProjectGrade[] = [];
   for (const rows of groups.values()) {
-    // A successful automated Piscine test is provisional until a peer decision
-    // exists. It must not become a grade, XP source, or overwrite an older
-    // successful retry while the evaluation is still waiting.
+    // A successful automated Piscine test is provisional until both sides have
+    // responded. It must not become a grade, XP source, or overwrite an older
+    // successful retry while the conversation is still waiting.
     const finalizedRows = rows.filter((row) => !awaitingPeerDecision(row));
     if (!finalizedRows.length) continue;
     const latest = finalizedRows.reduce((candidate, row) =>

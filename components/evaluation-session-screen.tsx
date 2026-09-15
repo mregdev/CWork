@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check, Clock3, Eye, LockKeyhole, UsersRound } from 'lucide-react';
+import { ArrowLeft, Check, Clock3, ExternalLink, Eye, GitBranch, LockKeyhole, UsersRound } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -19,7 +19,8 @@ type SessionData = {
     ownerId: string; reviewerId: string; username: string; displayName: string;
     reviewerUsername: string; reviewerName: string; scope: 'piscine' | 'cursus';
     itemId: string; title: string; createdAt: string; claimedAt: string | null;
-    completedAt: string | null;
+    completedAt: string | null; repositoryUrl: string | null; commitSha: string | null;
+    automatedScore: number | null;
   };
   review: PeerReview;
 };
@@ -46,7 +47,12 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
 
   const adminReadOnly = data.viewerRole === 'owner';
   const reviewer = !adminReadOnly && data.viewerId === data.session.reviewerId;
-  const completed = data.review.status === 'completed';
+  const reviewSubmitted = data.review.status === 'completed';
+  const conversationCompleted = reviewSubmitted && Boolean(data.review.feedback_at);
+  const revealScores = adminReadOnly || conversationCompleted;
+  const repositoryHref = data.session.repositoryUrl && data.session.commitSha
+    ? `${data.session.repositoryUrl}/commit/${data.session.commitSha}`
+    : data.session.repositoryUrl;
   return <AppShell>
     <main className="evaluation-session-page">
       <Link className="profile-back" href="/evaluations"><ArrowLeft /> Değerlendirmelere dön</Link>
@@ -54,22 +60,25 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
         <span className="section-kicker">PRIVATE EVALUATION / {data.session.scope.toUpperCase()}</span>
         <h1>{data.session.title}</h1>
         <p><strong>@{data.session.username}</strong> değerlendiriliyor · <strong>@{data.session.reviewerUsername}</strong> değerlendiriyor</p>
-        <b className={completed ? 'completed' : 'active'}>{adminReadOnly ? <LockKeyhole /> : completed ? <Check /> : <Clock3 />}{adminReadOnly ? 'ADMIN · SALT OKUNUR' : completed ? 'Tamamlandı' : 'Değerlendirme sürüyor'}</b>
+        {repositoryHref ? <a className="evaluation-repository-link" href={repositoryHref} target="_blank" rel="noreferrer"><GitBranch /> GitHub reposunu aç{data.session.commitSha ? ` · ${data.session.commitSha.slice(0, 12)}` : ''}<ExternalLink /></a> : null}
+        {adminReadOnly && data.session.automatedScore !== null ? <span className="evaluation-admin-score"><Eye /> Test motoru notu · {data.session.automatedScore}/100</span> : null}
+        <b className={conversationCompleted ? 'completed' : 'active'}>{adminReadOnly ? <LockKeyhole /> : conversationCompleted ? <Check /> : <Clock3 />}{adminReadOnly ? 'ADMIN · SALT OKUNUR' : conversationCompleted ? 'Tamamlandı' : reviewSubmitted ? 'Proje sahibinin yanıtı bekleniyor' : 'Değerlendirme sürüyor'}</b>
       </header>
       {adminReadOnly ? <output className="admin-readonly-notice"><Eye aria-hidden="true" /> Bu oturumu yönetici olarak salt okunur görüntülüyorsun; puan, kutu ve yorum değiştirilemez.</output> : null}
       <section className="evaluation-session-grid">
         <article className="evaluation-defense-panel">
-          <header><UsersRound /><div><strong>Savunma ve teslim</strong><span>Yalnızca bu oturumun iki katılımcısı görebilir.</span></div></header>
-          <SubmissionArchive id={data.session.evaluationId} admin={adminReadOnly} />
+          <header><UsersRound /><div><strong>Savunma ve teslim</strong><span>Değerlendirme bu oturumdaki GitHub teslimi üzerinden yapılır.</span></div></header>
+          {adminReadOnly ? <SubmissionArchive id={data.session.evaluationId} admin /> : <p className="evaluation-code-private"><LockKeyhole /> Teslim anındaki dahili kod arşivini yalnızca yönetici açabilir. Katılımcılar yukarıdaki GitHub deposunu kullanır.</p>}
         </article>
         <article className="evaluation-scale-panel">
-          {!completed && reviewer ? <ReviewForm review={data.review} feedback={false} saved={reload} /> : !completed && !adminReadOnly ?
+          {!reviewSubmitted && reviewer ? <ReviewForm review={data.review} feedback={false} saved={reload} /> : !reviewSubmitted && !adminReadOnly ?
             <div className="evaluation-waiting"><Clock3 /><h2>Değerlendirici formu dolduruyor</h2><p>Sonuç gönderildiğinde puan ve açıklama burada görünecek.</p></div> : <>
               <h2>{data.review.rubric.title}</h2>
-              <strong className="evaluation-final-score">{data.review.score === null ? '—' : data.review.score}/100</strong>
-              <div className="evaluation-readonly-checks">{data.review.rubric.criteria.map((criterion) => <p key={criterion.id}><b>{data.review.answers?.[criterion.id] ? '✓' : '×'}</b><span>{criterion.label}</span><small>{criterion.points} puan</small></p>)}</div>
+              {revealScores ? <><strong className="evaluation-final-score">{data.review.score === null ? '—' : data.review.score}/100</strong>
+              <div className="evaluation-readonly-checks">{data.review.rubric.criteria.map((criterion) => <p key={criterion.id}><b>{data.review.answers?.[criterion.id] ? '✓' : '×'}</b><span>{criterion.label}</span><small>{criterion.points} puan</small></p>)}</div></> : <div className="evaluation-waiting compact"><Clock3 /><h2>Not henüz açıklanmadı</h2><p>Proje sahibi de görüşme mesajını gönderdikten sonra bütün notlar görünecek.</p></div>}
               <blockquote>{data.review.reviewer_comment ?? 'Değerlendirici henüz açıklama göndermedi.'}</blockquote>
               {!adminReadOnly && data.viewerId === data.session.ownerId && !data.review.feedback_at ? <ReviewForm review={data.review} feedback saved={reload} /> : null}
+              {data.review.feedback_at ? <div className="evaluation-owner-feedback"><strong>Proje sahibinin mesajı · {data.review.feedback_rating}/5</strong><p>{data.review.student_comment}</p></div> : !adminReadOnly && reviewer ? <div className="evaluation-waiting compact"><Clock3 /><p>Proje sahibinin görüşme mesajı bekleniyor.</p></div> : null}
             </>}
         </article>
       </section>

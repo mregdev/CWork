@@ -80,13 +80,14 @@ type DashboardData = {
     item_id: string;
     exercise_id: string | null;
     outcome: 'passed' | 'revision';
-    score: number;
+    score: number | null;
     summary: string;
     reviewer: string;
     created_at: string;
     details: AutomatedEvaluationResult | null;
     peerScore: number | null;
     combinedScore: number | null;
+    evaluationPending: boolean;
   }>;
   stats: {
     passedExercises: number;
@@ -1004,7 +1005,11 @@ export default function LearningWorkspace({
               {data.evaluationRequests.filter((item) => item.status === 'claimed').map((item) => (
                 <Link className="claimed-evaluation-link" href={`/evaluations/${encodeURIComponent(item.id)}`} key={item.id}>
                   <strong>{item.title}</strong>
-                  <span>{item.ownerId === user.id ? `${item.reviewerName} değerlendiriyor` : `${item.displayName} değerlendiriliyor`}</span>
+                  <span>{item.reviewStatus === 'completed' && !item.feedbackAt
+                    ? item.ownerId === user.id
+                      ? `${item.reviewerName} gönderdi · mesajın bekleniyor`
+                      : `${item.displayName} proje sahibinin mesajını yazıyor`
+                    : item.ownerId === user.id ? `${item.reviewerName} değerlendiriyor` : `${item.displayName} değerlendiriliyor`}</span>
                   <ChevronRight />
                 </Link>
               ))}
@@ -1092,11 +1097,10 @@ export default function LearningWorkspace({
                   >
                     <div className="evaluation-score">
                       <strong>
-                        {evaluation.combinedScore ?? evaluation.score}
+                        {evaluation.evaluationPending ? '—' : evaluation.combinedScore ?? evaluation.score}
                       </strong>
                       <small>
-                        /100
-                        {evaluation.combinedScore !== null ? ' birleşik' : ''}
+                        {evaluation.evaluationPending ? 'Bekleniyor' : `/100${evaluation.combinedScore !== null ? ' birleşik' : ''}`}
                       </small>
                     </div>
                     <div>
@@ -1107,7 +1111,7 @@ export default function LearningWorkspace({
                           : ''}
                       </span>
                       <strong>
-                        {evaluationLabel(
+                        {evaluation.evaluationPending ? 'Değerlendirme mesajları bekleniyor' : evaluationLabel(
                           evaluation.outcome,
                           evaluation.details,
                         )}

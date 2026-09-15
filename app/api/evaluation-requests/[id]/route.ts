@@ -3,6 +3,7 @@ import { profileApi, smallJson } from '@/lib/server/profile-api';
 import { ProfileError, parseSaved } from '@/lib/server/profiles';
 import { projectInfo, projectRubric, type Rubric } from '@/lib/project-reviews';
 import type { PeerReview } from '@/lib/profile-types';
+import { isRunnerResult } from '@/lib/evaluation-feedback';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -13,7 +14,7 @@ export async function GET(request: Request, context: Context) {
     const row = await getDb().prepare(`SELECT q.id, q.status, q.evaluation_id AS evaluationId,
       q.owner_id AS ownerId, q.reviewer_id AS reviewerId,
       q.created_at AS createdAt, q.claimed_at AS claimedAt,
-      q.completed_at AS completedAt, e.scope, e.item_id AS itemId,
+      q.completed_at AS completedAt, e.scope, e.item_id AS itemId, e.details_json,
       owner.username, owner.display_name AS displayName,
       reviewer.username AS reviewerUsername, reviewer.display_name AS reviewerName,
       r.id AS reviewId, r.status AS reviewStatus, r.rubric_json,
@@ -34,6 +35,9 @@ export async function GET(request: Request, context: Context) {
     const info = projectInfo(String(row.scope), String(row.itemId));
     if (!info || typeof row.reviewId !== 'string')
       throw new ProfileError('Değerlendirme formu hazırlanamadı.', 409);
+    const savedDetails = parseSaved<unknown>(row.details_json as string | null, null);
+    const details = isRunnerResult(savedDetails, String(row.itemId)) ? savedDetails : null;
+    const revealScores = adminReadOnly || row.feedback_at !== null;
     const review: PeerReview = {
       id: row.reviewId,
       evaluation_id: String(row.evaluationId),
@@ -43,8 +47,8 @@ export async function GET(request: Request, context: Context) {
       reviewerName: String(row.reviewerName),
       status: row.reviewStatus as PeerReview['status'],
       rubric: parseSaved(String(row.rubric_json), { version: 'unavailable', title: 'Form okunamadı', criteria: [] } as Rubric),
-      answers: parseSaved(row.answers_json as string | null, null),
-      score: row.score === null ? null : Number(row.score),
+      answers: revealScores ? parseSaved(row.answers_json as string | null, null) : null,
+      score: revealScores && row.score !== null ? Number(row.score) : null,
       reviewer_comment: row.reviewer_comment as string | null,
       student_comment: row.student_comment as string | null,
       feedback_rating: row.feedback_rating === null ? null : Number(row.feedback_rating),
@@ -64,6 +68,9 @@ export async function GET(request: Request, context: Context) {
         scope: row.scope, itemId: row.itemId, title: info.title,
         createdAt: row.createdAt, claimedAt: row.claimedAt,
         completedAt: row.completedAt,
+        repositoryUrl: details?.repositoryUrl ?? null,
+        commitSha: details?.commitSha ?? null,
+        automatedScore: adminReadOnly ? (details?.score ?? null) : null,
       },
       review,
     };

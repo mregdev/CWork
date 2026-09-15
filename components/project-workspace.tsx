@@ -43,6 +43,7 @@ type Evaluation = {
   combinedScore: number | null;
   created_at: string;
   effective: boolean;
+  evaluationPending: boolean;
 };
 type ProjectProgress = {
   enrollments: Enrollment[];
@@ -178,6 +179,7 @@ export function ProjectWorkspace({
     ? [
         ...viewedProject.marks.map((item) => `${item.id}:${item.outcome}:${item.combinedScore ?? ''}`),
         ...viewedProject.reviews.map((item) => `${item.id}:${item.status}:${item.score ?? ''}`),
+        ...viewedProject.evaluationRequests.map((item) => `${item.id}:${item.status}:${item.reviewStatus ?? ''}:${item.feedbackAt ?? ''}`),
       ].join('|')
     : data
     ? [
@@ -186,13 +188,14 @@ export function ProjectWorkspace({
           .map((item) => `${item.id}:${item.outcome}:${item.combinedScore ?? ''}`),
         ...data.evaluationRequests
           .filter((item) => item.scope === 'piscine' && item.itemId === projectId)
-          .map((item) => `${item.id}:${item.status}`),
+          .map((item) => `${item.id}:${item.status}:${item.reviewStatus ?? ''}:${item.feedbackAt ?? ''}`),
       ].join('|')
     : '';
   const displayed = viewingAnother ? latest?.details ?? null : result ?? latest?.details ?? null;
   const policy = gradingPolicy(projectId);
   const awaitingPeer = Boolean(
-    enrollment?.submitted && latest && evaluationRequest?.status !== 'completed',
+    latest?.evaluationPending ||
+    (enrollment?.submitted && latest && evaluationRequest?.status !== 'completed'),
   );
   const rawScore = result?.score ?? latest?.combinedScore ?? latest?.score ?? effectiveGrade?.score ?? null;
   const score = awaitingPeer ? null : rawScore;
@@ -555,7 +558,14 @@ export function ProjectWorkspace({
                   ) : evaluationRequest.status === 'open' ? (
                     <p className="project-submit-notice">Değerlendirme çağrısı açık · başka bir öğrencinin üstlenmesi bekleniyor.</p>
                   ) : evaluationRequest.status === 'claimed' ? (
-                    <p className="project-submit-notice">{evaluationRequest.reviewerName} değerlendirmeyi üstlendi.</p>
+                    <div className="project-submit-notice">
+                      <p>{evaluationRequest.reviewStatus === 'completed' && !evaluationRequest.feedbackAt
+                        ? `${evaluationRequest.reviewerName} değerlendirmeyi gönderdi. Şimdi kendi görüşme mesajını yazmalısın.`
+                        : `${evaluationRequest.reviewerName} değerlendirmeyi üstlendi.`}</p>
+                      <Link className="evaluation-project-link" href={`/evaluations/${encodeURIComponent(evaluationRequest.id)}`}>
+                        {evaluationRequest.reviewStatus === 'completed' && !evaluationRequest.feedbackAt ? 'Mesajını yaz' : 'Değerlendirme oturumunu aç'} <ChevronRight />
+                      </Link>
+                    </div>
                   ) : (
                     <p className="project-submit-notice passed"><Check /> Değerlendirme tamamlandı.</p>
                   )}

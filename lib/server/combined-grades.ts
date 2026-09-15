@@ -2,16 +2,17 @@ import { getDb } from './db';
 import { assessCombined, policyVersion } from '../grading-policy';
 import { isRunnerResult } from '../evaluation-feedback';
 import { nextModuleId, piscineModules } from '../curriculum-data';
-export type GradeDecision = { peer_score: number; score: number; outcome: 'passed' | 'revision'; reason: string };
+export type GradeDecision = { peer_score: number; score: number; outcome: 'passed' | 'revision'; reason: string; feedback_at: string | null };
 export async function gradeDecisions(userId: string) {
-  const rows = await getDb().prepare(`SELECT d.evaluation_id, d.peer_score, d.score, d.outcome, d.reason
-    FROM evaluation_decisions d JOIN evaluations e ON e.id=d.evaluation_id WHERE e.user_id=?`)
+  const rows = await getDb().prepare(`SELECT d.evaluation_id, d.peer_score, d.score, d.outcome, d.reason,
+    r.feedback_at FROM evaluation_decisions d JOIN evaluations e ON e.id=d.evaluation_id
+    LEFT JOIN peer_reviews r ON r.id=d.peer_review_id WHERE e.user_id=?`)
     .bind(userId).all<GradeDecision & { evaluation_id: string }>();
   return new Map(rows.results.map((r) => [r.evaluation_id, r]));
 }
-// Same transaction as the peer response. The first scored v2 review closes the
-// decision; later conversations cannot silently change it or another attempt.
-export async function decisionStatements(evaluationId: string, reviewId: string, peerScore: number) {
+// Same transaction as the response that finalizes the conversation. The first
+// scored v2/v3 review closes the decision; later requests cannot change it.
+export async function decisionStatements(evaluationId: string, reviewId: string, peerScore: number, requireFeedback = false) {
   const db = getDb();
   const evaluation = await db.prepare('SELECT user_id, item_id, outcome, details_json FROM evaluations WHERE id=?')
     .bind(evaluationId).first<{ user_id: string; item_id: string; outcome: string; details_json: string | null }>();
@@ -21,8 +22,9 @@ export async function decisionStatements(evaluationId: string, reviewId: string,
   if (!isRunnerResult(result, evaluation.item_id)) return [];
   const decision = assessCombined(result, peerScore);
   const now = new Date().toISOString();
+  const feedbackGuard = requireFeedback ? ' AND feedback_at IS NOT NULL' : '';
   const statements = [db.prepare(`INSERT INTO evaluation_decisions(evaluation_id, peer_review_id, peer_score, score, outcome, policy_version, reason, created_at)
-    SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM peer_reviews WHERE id=? AND status='completed' AND score=?)
+    SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM peer_reviews WHERE id=? AND status='completed' AND score=?${feedbackGuard})
       AND NOT EXISTS(SELECT 1 FROM evaluation_admin_actions a WHERE a.evaluation_id=?)
     ON CONFLICT(evaluation_id) DO NOTHING`)
     .bind(evaluationId, reviewId, peerScore, decision.score, decision.outcome, policyVersion, decision.reason, now, reviewId, peerScore, evaluationId)];

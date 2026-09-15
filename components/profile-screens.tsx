@@ -1094,10 +1094,6 @@ export function ReviewForm({
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
-  const score = review.rubric.criteria.reduce(
-    (sum, criterion) => sum + (answers[criterion.id] ? criterion.points : 0),
-    0,
-  );
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy || sent) return;
@@ -1136,7 +1132,7 @@ export function ReviewForm({
   return (
     <form className="peer-form" onSubmit={submit}>
       <h4>
-        {feedback ? 'Proje sahibinin geri bildirimi' : review.rubric.title}
+        {feedback ? 'Proje sahibinin görüşme mesajı' : review.rubric.title}
       </h4>
       {feedback ? (
         <>
@@ -1203,9 +1199,8 @@ export function ReviewForm({
             </div>
           ))}
           <p>
-            Akran kontrolü: <strong>{score}/100</strong> · Uygun başarısız
-            denemelerde otomatik notla ortalaması alınır; geçme eşiği ve kritik
-            kazanım koşulları ayrıca uygulanır.
+            Seçimlerin kaydedilir; nihai not proje sahibi de görüşme mesajını
+            gönderdikten sonra açıklanır.
           </p>
         </>
       ) : (
@@ -1227,8 +1222,8 @@ export function ReviewForm({
         disabled={busy}
       />
       <p className="people-muted">
-        Yorum giriş yapan diğer kullanıcılara görünür. Kaydettikten sonra bu
-        görüşmenin yanıtı değiştirilmez.
+        Yorum bu özel oturumun diğer katılımcısına ve yöneticiye görünür.
+        Kaydettikten sonra bu görüşmenin yanıtı değiştirilmez.
       </p>
       {error ? (
         <p className="form-error" role="alert">
@@ -1240,7 +1235,7 @@ export function ReviewForm({
         disabled={busy || text.trim().length < 3 || (feedback && !rating)}
       >
         {busy ? <Spinner /> : <Check />}{' '}
-        {feedback ? 'Geri bildirimi kaydet' : 'Değerlendirmeyi tamamla'}
+        {feedback ? 'Mesajını gönder ve tamamla' : 'Değerlendirmeyi tamamla'}
       </Button>
     </form>
   );
@@ -1344,6 +1339,7 @@ export function ProjectScreen({
     );
   const own = data.viewerId === data.profile.id;
   const latest = data.marks[0] ?? null;
+  const latestPending = latest ? pendingPeerEvaluation(latest) : false;
   return (
     <Frame>
       <Link
@@ -1369,18 +1365,22 @@ export function ProjectScreen({
       </div>
       {error ? <LoadState error={error} retry={reload} /> : null}
       <section className="project-overview">
-        <div className={'project-grade ' + (latest?.outcome ?? 'waiting')}>
+        <div className={'project-grade ' + (latestPending ? 'waiting' : latest?.outcome ?? 'waiting')}>
           <span>
-            {latest
+            {latestPending
+              ? 'Değerlendirme bekleniyor'
+              : latest
               ? evaluationLabel(latest.outcome, latest.details)
               : 'Bekliyor'}
           </span>
           <strong>
-            {latest ? (latest.combinedScore ?? latest.score) : '—'}
-            {latest ? <small>/100</small> : null}
+            {latest && !latestPending ? (latest.combinedScore ?? latest.score) : '—'}
+            {latest && !latestPending ? <small>/100</small> : null}
           </strong>
           <span>
-            {latest?.combinedScore !== null && latest
+            {latestPending
+              ? 'İki tarafın mesajı bekleniyor'
+              : latest?.combinedScore !== null && latest
               ? 'Birleşik not'
               : 'Son kayıtlı proje notu'}
           </span>
@@ -1452,15 +1452,17 @@ export function ProjectScreen({
             <summary className="project-attempt-summary">
               <div>
                 <span className="section-kicker">
-                  {mark.effective ? 'GEÇERLİ NOT · ' : ''}DENEME {mark.attemptNumber}
+                  {mark.effective && !pendingPeerEvaluation(mark) ? 'GEÇERLİ NOT · ' : ''}DENEME {mark.attemptNumber}
                 </span>
                 <h3>
-                  {mark.moderationAction === 'cheating'
+                  {pendingPeerEvaluation(mark)
+                    ? 'DEĞERLENDİRME BEKLENİYOR'
+                    : mark.moderationAction === 'cheating'
                     ? 'CHEATING'
                     : mark.moderationAction === 'invalidated'
                       ? 'GEÇERSİZ'
                       : evaluationLabel(mark.outcome, mark.details)}{' '}
-                  · {mark.combinedScore ?? mark.score}/100
+                  {!pendingPeerEvaluation(mark) ? `· ${mark.combinedScore ?? mark.score}/100` : ''}
                 </h3>
                 <time dateTime={mark.created_at}>{date(mark.created_at)}</time>
               </div>
@@ -1491,17 +1493,10 @@ export function ProjectScreen({
                   </span>
                 </output>
               ) : null}
-              {mark.hasArchive &&
-              (own ||
-                data.viewerRole === 'owner' ||
-                data.reviews.some(
-                  (r) =>
-                    r.evaluation_id === mark.id &&
-                    r.reviewer_id === data.viewerId,
-                )) ? (
+              {mark.hasArchive && data.viewerRole === 'owner' ? (
                 <SubmissionArchive
                   id={mark.id}
-                  admin={data.viewerRole === 'owner' && !own}
+                  admin
                 />
               ) : !mark.hasArchive ? (
                 <p className="people-muted">
@@ -1559,6 +1554,8 @@ export function ProjectScreen({
                         <strong>
                           {review.status === 'pending'
                             ? 'Değerlendirme bekleniyor'
+                            : !review.feedback_at && data.viewerRole !== 'owner'
+                              ? 'Proje sahibinin mesajı bekleniyor'
                             : review.score === null
                               ? 'Görüşme tamamlandı'
                               : 'Akran kontrolü · ' + review.score + '/100'}
@@ -1569,8 +1566,8 @@ export function ProjectScreen({
                           ? 'Tamamlandı: ' + date(review.completed_at)
                           : 'İstendi: ' + date(review.created_at)}
                       </p>
-                      {review.status === 'pending' &&
-                      review.reviewer_id === data.viewerId ? (
+                      {review.sessionId &&
+                      (review.reviewer_id === data.viewerId || own || data.viewerRole === 'owner') ? (
                         <Link
                           className="evaluation-project-link"
                           href={
@@ -1579,23 +1576,14 @@ export function ProjectScreen({
                               : '/evaluations'
                           }
                         >
-                          Özel değerlendirme oturumunu aç <ChevronRight />
-                        </Link>
-                      ) : null}
-                      {data.viewerRole === 'owner' &&
-                      !own &&
-                      review.sessionId ? (
-                        <Link
-                          className="evaluation-project-link"
-                          href={`/evaluations/${encodeURIComponent(review.sessionId)}`}
-                        >
-                          Salt okunur değerlendirme sayfasını aç{' '}
-                          <ChevronRight />
+                          {review.status === 'completed' && !review.feedback_at && own
+                            ? 'Mesajını yaz ve değerlendirmeyi tamamla'
+                            : 'Özel değerlendirme oturumunu aç'} <ChevronRight />
                         </Link>
                       ) : null}
                       {review.status === 'completed' ? (
                         <>
-                          {review.rubric.criteria.length ? (
+                          {(review.feedback_at || data.viewerRole === 'owner') && review.rubric.criteria.length ? (
                             <details className="automatic-details">
                               <summary>İşaretlenen kontrol maddeleri</summary>
                               {review.rubric.criteria.map((criterion) => (
@@ -1642,8 +1630,8 @@ export function ProjectScreen({
                 {own && scope === 'cursus' ? (
                   <>
                     <p className="people-muted">
-                      Görüşme isteğe bağlı. Atadığın değerlendirici bu denemenin
-                      varsa teslim arşivine erişebilir.
+                      Görüşme isteğe bağlı. Teslim kodu arşivini yalnızca
+                      yönetici açabilir.
                     </p>
                     <ReviewRequest
                       data={data}

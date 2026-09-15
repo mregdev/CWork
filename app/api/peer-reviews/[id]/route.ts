@@ -12,14 +12,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const { id } = await context.params;
   return profileApi(request, async (user) => {
     const body = await smallJson(request);
-    const row = await getDb().prepare(`SELECT r.evaluation_id, r.reviewer_id, r.status, r.rubric_json, r.feedback_at,
+    const row = await getDb().prepare(`SELECT r.evaluation_id, r.reviewer_id, r.status, r.rubric_json, r.feedback_at, r.score,
       e.user_id, e.scope, q.status AS request_status, a.action AS moderation_action
       FROM peer_reviews r JOIN evaluations e ON e.id = r.evaluation_id
       LEFT JOIN evaluation_requests q ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
       LEFT JOIN evaluation_admin_actions a ON a.evaluation_id=r.evaluation_id
       WHERE r.id = ?`)
       .bind(id).first<{ evaluation_id: string; reviewer_id: string; user_id: string; scope: string;
-        status: string; rubric_json: string; feedback_at: string | null;
+        status: string; rubric_json: string; feedback_at: string | null; score: number | null;
         request_status: string | null; moderation_action: string | null }>();
     if (!row) throw new ProfileError('Değerlendirme bulunamadı.', 404);
     if (row.moderation_action)
@@ -40,14 +40,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       const update = getDb().prepare(`UPDATE peer_reviews SET status = 'completed', answers_json = ?, score = ?,
         reviewer_comment = ?, completed_at = ? WHERE id = ? AND reviewer_id = ? AND status = 'pending'`)
         .bind(JSON.stringify(answers), score, comment(body.comment), new Date().toISOString(), id, user.id);
-      const extra = ['53-peer-v2', '53-peer-v3'].includes(rubric.version) && score !== null ? await decisionStatements(row.evaluation_id, id, score) : [];
-      extra.push(getDb().prepare(`UPDATE evaluation_requests SET status='completed',completed_at=?
-        WHERE evaluation_id=? AND reviewer_id=? AND status='claimed'`)
-        .bind(new Date().toISOString(), row.evaluation_id, user.id));
+      // Piscine grades stay provisional until the project owner also submits
+      // their conversation feedback. Cursus keeps its existing one-step flow.
+      const extra = row.scope !== 'piscine' && ['53-peer-v2', '53-peer-v3'].includes(rubric.version) && score !== null
+        ? await decisionStatements(row.evaluation_id, id, score)
+        : [];
       // A failed grade write must roll back the review too, so the user can retry.
       const [result] = await getDb().batch([update, ...extra]);
       if (!result.meta.changes) throw new ProfileError('Bu değerlendirme başka bir istekte tamamlandı. Sayfayı yenile.', 409);
-      return { ok: true };
+      return { ok: true, awaitingOwnerFeedback: row.scope === 'piscine' };
     }
     if (body.action === 'feedback') {
       if (row.user_id !== user.id) throw new ProfileError('Görüşmeye yalnızca proje sahibi geri bildirim verebilir.', 403);
@@ -55,9 +56,19 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       if (row.feedback_at) throw new ProfileError('Geri bildirimin zaten kaydedildi.', 409);
       if (!Number.isInteger(body.rating) || Number(body.rating) < 1 || Number(body.rating) > 5
         || typeof body.clear !== 'boolean' || typeof body.respectful !== 'boolean') throw new ProfileError('Görüşme puanını ve geri bildirim maddelerini kontrol et.', 400);
-      const result = await getDb().prepare(`UPDATE peer_reviews SET student_comment = ?, feedback_rating = ?, feedback_json = ?, feedback_at = ?
+      const rubric = JSON.parse(row.rubric_json) as Rubric;
+      const now = new Date().toISOString();
+      const update = getDb().prepare(`UPDATE peer_reviews SET student_comment = ?, feedback_rating = ?, feedback_json = ?, feedback_at = ?
         WHERE id = ? AND status = 'completed' AND feedback_at IS NULL`)
-        .bind(comment(body.comment), body.rating, JSON.stringify({ clear: body.clear, respectful: body.respectful }), new Date().toISOString(), id).run();
+        .bind(comment(body.comment), body.rating, JSON.stringify({ clear: body.clear, respectful: body.respectful }), now, id);
+      const finalize = row.scope === 'piscine' && ['53-peer-v2', '53-peer-v3'].includes(rubric.version) && row.score !== null
+        ? await decisionStatements(row.evaluation_id, id, row.score, true)
+        : [];
+      if (row.scope === 'piscine') finalize.push(getDb().prepare(`UPDATE evaluation_requests SET status='completed',completed_at=?
+        WHERE evaluation_id=? AND reviewer_id=? AND status='claimed'
+          AND EXISTS(SELECT 1 FROM peer_reviews r WHERE r.id=? AND r.feedback_at IS NOT NULL)`)
+        .bind(now, row.evaluation_id, row.reviewer_id, id));
+      const [result] = await getDb().batch([update, ...finalize]);
       if (!result.meta.changes) throw new ProfileError('Geri bildirim zaten kaydedilmiş. Sayfayı yenile.', 409);
       return { ok: true };
     }

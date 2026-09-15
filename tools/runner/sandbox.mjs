@@ -18,13 +18,30 @@ export function runCommand(command, args, timeoutMs = 15000) {
     const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const stdout = [], stderr = [];
     let bytes = 0, timedOut = false, outputLimited = false, settled = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeoutMs);
     const finish = (code, error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolveResult({ code: code ?? -1, stdout: Buffer.concat(stdout), stderr: error ? Buffer.from(error.message) : Buffer.concat(stderr), timedOut, outputLimited });
     };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      // Killing only wsl.exe can leave its Linux child and inherited pipes alive.
+      // End the full Windows process tree, close our streams and settle even if
+      // WSL never emits a close event.
+      if (process.platform === 'win32' && child.pid) {
+        const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], {
+          windowsHide: true,
+          stdio: 'ignore',
+        });
+        killer.unref();
+      } else {
+        child.kill('SIGKILL');
+      }
+      child.stdout.destroy();
+      child.stderr.destroy();
+      finish(-1, new Error('Komut zaman asimina ugradi.'));
+    }, timeoutMs);
     const collect = (target) => (chunk) => {
       bytes += chunk.length;
       if (bytes > 256 * 1024) { outputLimited = true; return; }

@@ -17,11 +17,13 @@ export async function visibleEvaluationRequests(userId: string) {
     q.reviewer_id AS reviewerId, reviewer.username AS reviewerUsername,
     reviewer.display_name AS reviewerName, e.scope, e.item_id AS itemId,
     q.status, q.created_at AS createdAt, q.claimed_at AS claimedAt,
-    q.completed_at AS completedAt
+    q.completed_at AS completedAt, r.status AS reviewStatus,
+    r.feedback_at AS feedbackAt
     FROM evaluation_requests q
     JOIN evaluations e ON e.id=q.evaluation_id
     JOIN users owner ON owner.id=q.owner_id
     LEFT JOIN users reviewer ON reviewer.id=q.reviewer_id
+    LEFT JOIN peer_reviews r ON r.evaluation_id=q.evaluation_id AND r.reviewer_id=q.reviewer_id
     WHERE q.status='open' OR q.owner_id=? OR q.reviewer_id=?
     ORDER BY CASE q.status WHEN 'open' THEN 0 WHEN 'claimed' THEN 1 ELSE 2 END,
       q.created_at DESC`)
@@ -35,11 +37,13 @@ export async function projectEvaluationRequests(userId: string, scope: string, i
     q.reviewer_id AS reviewerId, reviewer.username AS reviewerUsername,
     reviewer.display_name AS reviewerName, e.scope, e.item_id AS itemId,
     q.status, q.created_at AS createdAt, q.claimed_at AS claimedAt,
-    q.completed_at AS completedAt
+    q.completed_at AS completedAt, r.status AS reviewStatus,
+    r.feedback_at AS feedbackAt
     FROM evaluation_requests q
     JOIN evaluations e ON e.id=q.evaluation_id
     JOIN users owner ON owner.id=q.owner_id
     LEFT JOIN users reviewer ON reviewer.id=q.reviewer_id
+    LEFT JOIN peer_reviews r ON r.evaluation_id=q.evaluation_id AND r.reviewer_id=q.reviewer_id
     WHERE q.owner_id=? AND e.scope=? AND e.item_id=?
     ORDER BY q.created_at DESC`)
     .bind(userId, scope, itemId).all<RequestRow>();

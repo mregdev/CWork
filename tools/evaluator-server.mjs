@@ -349,7 +349,9 @@ const server = createServer(async (request, response) => {
 
   try {
     if (request.method === 'GET' && request.url === '/health') {
-      await checkSandbox();
+      // Health checks must respond immediately. Refresh a stale sandbox state
+      // in the background so the VDS startup command can never hang on WSL.
+      void checkSandbox().catch(() => {});
       await send(json({ ready: sandboxReady, modules: ['c00', ...Object.keys(cTests), 'shell00', 'shell01'], activeEvaluations, sandbox: 'wsl2-bubblewrap' }, sandboxReady ? 200 : 503));
       return;
     }

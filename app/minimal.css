@@ -3715,6 +3715,10 @@ body {
 .evaluation-session-header { position: relative; margin-top: 20px; padding: 26px 28px; border: 1px solid var(--border); background: var(--card); }
 .evaluation-session-header h1 { margin-top: 5px; font-size: clamp(28px, 4vw, 44px); font-weight: 500; }
 .evaluation-session-header p { margin-top: 8px; color: var(--muted-foreground); }
+.evaluation-repository-link { display: inline-flex; align-items: center; gap: 7px; max-width: min(100%, 620px); margin-top: 14px; color: var(--primary); font: 11px var(--font-geist-mono), monospace; }
+.evaluation-repository-link svg { width: 14px; flex: 0 0 auto; }
+.evaluation-admin-score { display: flex; align-items: center; gap: 7px; width: fit-content; margin-top: 10px; color: var(--primary); font: 700 11px var(--font-geist-mono), monospace; }
+.evaluation-admin-score svg { width: 14px; height: 14px; }
 .evaluation-session-header > b { position: absolute; top: 24px; right: 28px; display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px; border: 1px solid currentColor; font: 11px var(--font-geist-mono), monospace; }
 .evaluation-session-header > b.active { color: #e3a12d; }
 .evaluation-session-header > b.completed { color: var(--passed); }
@@ -3725,6 +3729,8 @@ body {
 .evaluation-defense-panel > header svg { color: var(--primary); }
 .evaluation-defense-panel > header div { display: grid; gap: 3px; }
 .evaluation-defense-panel > header span { color: var(--muted-foreground); font-size: 12px; }
+.evaluation-code-private { display: flex; align-items: flex-start; gap: 9px; margin-top: 18px; padding: 14px; border: 1px solid var(--border); background: var(--panel-deep); color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+.evaluation-code-private svg { width: 17px; flex: 0 0 auto; color: var(--primary); }
 .evaluation-scale-panel h2 { font-size: 22px; font-weight: 550; }
 .evaluation-final-score { display: block; margin: 18px 0; color: var(--primary); font-size: 42px; font-weight: 450; }
 .evaluation-readonly-checks { border-top: 1px solid var(--border); }
@@ -3733,7 +3739,12 @@ body {
 .evaluation-readonly-checks p > small { color: var(--muted-foreground); }
 .evaluation-scale-panel blockquote { margin-top: 18px; padding: 14px 16px; border-left: 3px solid var(--primary); background: var(--panel-deep); white-space: pre-wrap; }
 .evaluation-waiting { min-height: 300px; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; color: var(--muted-foreground); }
+.evaluation-waiting.compact { min-height: 130px; margin: 16px 0; padding: 18px; border: 1px dashed var(--border); }
+.evaluation-waiting.compact > svg { width: 26px; height: 26px; }
 .evaluation-waiting > svg { width: 38px; height: 38px; color: #e3a12d; }
+.evaluation-owner-feedback { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--border); background: var(--panel-deep); }
+.evaluation-owner-feedback strong { color: var(--primary); font-size: 11px; }
+.evaluation-owner-feedback p { margin-top: 7px; white-space: pre-wrap; }
 
 .project-attempt.moderated { border-left: 4px solid var(--revision); }
 .project-attempt {

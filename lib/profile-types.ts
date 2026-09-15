@@ -110,6 +110,8 @@ export type EvaluationRequestSummary = {
   createdAt: string;
   claimedAt: string | null;
   completedAt: string | null;
+  reviewStatus: 'pending' | 'completed' | null;
+  feedbackAt: string | null;
 };
 export type DailyLogtime = { date: string; seconds: number };
 export type ProfileData = {
