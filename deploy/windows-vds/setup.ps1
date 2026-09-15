@@ -101,6 +101,38 @@ function Install-CWorkWireGuard {
     if (-not (Test-Path -LiteralPath $wireguard -PathType Leaf)) { throw 'WireGuard kuruldu ancak komut dosyasi bulunamadi.' }
 }
 
+function Get-CWorkWslExe {
+    $modern = Join-Path $env:ProgramFiles 'WSL\wsl.exe'
+    if (Test-Path -LiteralPath $modern -PathType Leaf) { return $modern }
+    $command = Get-Command wsl.exe -ErrorAction Stop
+    return $command.Source
+}
+
+function Update-CWorkWsl {
+    $wslExe = Get-CWorkWslExe
+    & $wslExe --update --web-download
+    if ($LASTEXITCODE -eq 0) { return }
+
+    Write-Host 'Windows Server inbox WSL surumu eski; Microsoft WSL MSI paketi kuruluyor...' -ForegroundColor Cyan
+    $release = Invoke-RestMethod -Headers @{ 'User-Agent' = 'CWork53-Setup' } -Uri 'https://api.github.com/repos/microsoft/WSL/releases/latest'
+    $asset = $release.assets | Where-Object { $_.name -match '\.x64\.msi$' } | Select-Object -First 1
+    if (-not $asset) { throw 'Microsoft WSL x64 MSI paketi bulunamadi.' }
+    $msiPath = Join-Path $script:setupTemp $asset.name
+    Invoke-CWorkDownload -Uri $asset.browser_download_url -OutFile $msiPath
+    if ($asset.digest -and $asset.digest -like 'sha256:*') {
+        $expected = $asset.digest.Substring(7).ToUpperInvariant()
+        if ((Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash -ne $expected) { throw 'Microsoft WSL paketinin SHA256 dogrulamasi basarisiz.' }
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $msiPath
+    if ($signature.Status -ne 'Valid') { throw 'Microsoft WSL paketinin dijital imzasi dogrulanamadi.' }
+    $installer = Start-Process msiexec.exe -ArgumentList @('/i', $msiPath, '/qn', '/norestart') -Wait -PassThru
+    if ($installer.ExitCode -notin @(0, 3010)) { throw "Microsoft WSL kurulumu basarisiz (kod $($installer.ExitCode))." }
+    if ($installer.ExitCode -eq 3010) {
+        Write-Warning 'Microsoft WSL kuruldu. Sunucuyu yeniden baslatin, sonra ayni Kurulum.ps1 komutunu tekrar calistirin.'
+        exit 3010
+    }
+}
+
 function Initialize-CWorkWsl {
     $changed = $false
     foreach ($feature in @('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform')) {
@@ -116,35 +148,35 @@ function Initialize-CWorkWsl {
         exit 3010
     }
 
-    & wsl.exe --update --web-download
-    if ($LASTEXITCODE -ne 0) { & wsl.exe --update }
-    & wsl.exe --set-default-version 2
+    Update-CWorkWsl
+    $wslExe = Get-CWorkWslExe
+    & $wslExe --set-default-version 2
     if ($LASTEXITCODE -ne 0) { throw 'WSL2 varsayilan surum olarak ayarlanamadi. VDS saglayicisinda nested virtualization acik olmali.' }
 
-    $distributions = @(& wsl.exe --list --quiet) | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ }
+    $distributions = @(& $wslExe --list --quiet) | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ }
     if ($distributions -notcontains 'Ubuntu') {
         Write-Host 'Ubuntu WSL2 kuruluyor...'
-        & wsl.exe --install --distribution Ubuntu --no-launch --web-download
+        & $wslExe --install --distribution Ubuntu --no-launch --web-download
         if ($LASTEXITCODE -ne 0) {
-            & wsl.exe --install --distribution Ubuntu --no-launch
+            & $wslExe --install --distribution Ubuntu --no-launch
         }
         if ($LASTEXITCODE -ne 0) { throw 'Ubuntu WSL kurulumu tamamlanamadi. Sunucuyu yeniden baslatip kurulumu tekrar deneyin.' }
     }
 
-    $ubuntuRow = @(& wsl.exe --list --verbose) |
+    $ubuntuRow = @(& $wslExe --list --verbose) |
         ForEach-Object { ($_ -replace "`0", '').Trim() } |
         Where-Object { $_ -match '^\*?\s*Ubuntu\s+.+\s+([12])$' } |
         Select-Object -First 1
     $ubuntuVersion = if ($ubuntuRow -and $ubuntuRow -match '([12])$') { [int]$Matches[1] } else { 0 }
     if ($ubuntuVersion -ne 2) {
         # Calisan dagitimi donusturmeye calismak WSL_E_VM_MODE_INVALID_STATE verebilir.
-        & wsl.exe --terminate Ubuntu 2>$null
+        & $wslExe --terminate Ubuntu 2>$null
         Start-Sleep -Seconds 2
-        & wsl.exe --set-version Ubuntu 2
+        & $wslExe --set-version Ubuntu 2
         if ($LASTEXITCODE -ne 0) {
-            & wsl.exe --shutdown
+            & $wslExe --shutdown
             Start-Sleep -Seconds 3
-            & wsl.exe --set-version Ubuntu 2
+            & $wslExe --set-version Ubuntu 2
         }
         if ($LASTEXITCODE -ne 0) { throw 'Ubuntu WSL2 bicimine gecirilemedi. Sunucuyu yeniden baslatin ve nested virtualization destegini kontrol edin.' }
     } else {
@@ -152,11 +184,11 @@ function Initialize-CWorkWsl {
     }
 
     $linuxSetup = 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get install -y bubblewrap build-essential binutils clang git coreutils findutils gawk sed && (id -u cwork >/dev/null 2>&1 || useradd -m -s /bin/bash cwork) && printf "[user]\ndefault=cwork\n[interop]\nappendWindowsPath=false\n" > /etc/wsl.conf'
-    & wsl.exe -d Ubuntu -u root --exec /bin/sh -lc $linuxSetup
+    & $wslExe -d Ubuntu -u root --exec /bin/sh -lc $linuxSetup
     if ($LASTEXITCODE -ne 0) { throw 'Ubuntu test araclari kurulurken hata olustu.' }
-    & wsl.exe --terminate Ubuntu
+    & $wslExe --terminate Ubuntu
     Start-Sleep -Seconds 2
-    & wsl.exe -d Ubuntu --exec /bin/sh -lc 'test "$(id -u)" -ne 0 && command -v bwrap gcc clang nm git find sort awk sed stat readlink cmp timeout prlimit >/dev/null'
+    & $wslExe -d Ubuntu --exec /bin/sh -lc 'test "$(id -u)" -ne 0 && command -v bwrap gcc clang nm git find sort awk sed stat readlink cmp timeout prlimit >/dev/null'
     if ($LASTEXITCODE -ne 0) { throw 'WSL2 guvenli test ortami dogrulanamadi.' }
 }
 

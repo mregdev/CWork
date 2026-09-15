@@ -1,5 +1,9 @@
 import { spawn } from 'node:child_process';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const modernWsl = process.env.ProgramFiles ? join(process.env.ProgramFiles, 'WSL', 'wsl.exe') : '';
+const wslCommand = modernWsl && existsSync(modernWsl) ? modernWsl : 'wsl.exe';
 
 export function windowsPathToWsl(path) {
   const match = /^([a-zA-Z]):\\(.*)$/u.exec(resolve(path));
@@ -41,7 +45,7 @@ export class SandboxUnavailableError extends Error {
 
 export async function runSandbox(directory, command, { writable = false, seconds = 3, memory = 256 } = {}) {
   const marker = '__CWORK_SANDBOX_STARTED__\n';
-  const result = await runCommand('wsl.exe', [
+  const result = await runCommand(wslCommand, [
     '-d', 'Ubuntu', '--exec', '/usr/bin/timeout', '--signal=KILL', `${seconds}s`,
     '/usr/bin/bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
     '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin',
