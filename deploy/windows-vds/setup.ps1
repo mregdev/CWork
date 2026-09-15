@@ -389,7 +389,7 @@ try {
     Write-Host 'VPN icindeki site adresi: http://10.53.0.1'
     Write-Host "VDS WireGuard endpoint: ${PublicIp}:$WireGuardPort/UDP"
     Write-Host "Ilk yonetici kurulum anahtari: $((Get-Content -LiteralPath (Join-Path $vds 'setup-token.txt') -Raw).Trim())" -ForegroundColor Yellow
-    Write-Host 'Simdi VPN-Kullanici-Ekle.cmd ile kendiniz ve her arkadasiniz icin ayri baglanti dosyasi olusturun.' -ForegroundColor Cyan
+    Write-Host 'Simdi CWork-Yonetim.cmd icinden kendiniz ve her arkadasiniz icin ayri VPN baglanti dosyasi olusturun.' -ForegroundColor Cyan
     Write-Host 'Bu anahtari ilk hesap olusturulduktan sonra guvenli bir yerde saklayin; internette paylasmayin.'
 } finally {
     if (Test-Path -LiteralPath $script:setupTemp) { Remove-Item -LiteralPath $script:setupTemp -Recurse -Force -ErrorAction SilentlyContinue }

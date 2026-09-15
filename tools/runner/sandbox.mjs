@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 
 const modernWsl = process.env.ProgramFiles ? join(process.env.ProgramFiles, 'WSL', 'wsl.exe') : '';
 const wslCommand = modernWsl && existsSync(modernWsl) ? modernWsl : 'wsl.exe';
+const requestedWslUser = process.env.CWORK_WSL_USER?.trim() ?? '';
+const wslUser = /^[a-z_][a-z0-9_-]*$/u.test(requestedWslUser) ? requestedWslUser : 'cwork';
 
 export function windowsPathToWsl(path) {
   const match = /^([a-zA-Z]):\\(.*)$/u.exec(resolve(path));
@@ -46,7 +48,7 @@ export class SandboxUnavailableError extends Error {
 export async function runSandbox(directory, command, { writable = false, seconds = 3, memory = 256 } = {}) {
   const marker = '__CWORK_SANDBOX_STARTED__\n';
   const result = await runCommand(wslCommand, [
-    '-d', 'Ubuntu', '-u', 'cwork', '--exec', '/usr/bin/timeout', '--signal=KILL', `${seconds}s`,
+    '-d', 'Ubuntu', '-u', wslUser, '--exec', '/usr/bin/timeout', '--signal=KILL', `${seconds}s`,
     '/usr/bin/bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
     '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin',
     '--ro-bind', '/etc/alternatives', '/etc/alternatives',

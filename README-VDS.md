@@ -32,11 +32,11 @@ Kurulumda farklı WireGuard portu seçerseniz 51820 yerine o UDP portunu açın.
 
 Paketi bilgisayarınızda açın ve içeriğini private GitHub reposuna gönderin. `.gitignore` dosyasını değiştirmeyin; `.vds`, veritabanı, teslim arşivleri, parolalar ve yedekler GitHub'a gönderilmez.
 
-İlk kurulumu ZIP üzerinden tamamladıktan sonra VDS'de `GitHub-Bagla.cmd` çalıştırın. Private reponun `git@github.com:KULLANICI/REPO.git` SSH adresini girin. Betiğin gösterdiği public anahtarı GitHub'da repo `Settings > Deploy keys > Add deploy key` bölümüne ekleyin ve **Allow write access** seçeneğini işaretlemeyin. ENTER'a bastığınızda mevcut klasör dosyalar silinmeden GitHub ana dalına bağlanır. Bundan sonra `Guncelle.cmd` kullanılabilir.
+İlk kurulumu ZIP üzerinden tamamladıktan sonra gerekirse `deploy\windows-vds\github-connect.ps1` betiğini yönetici PowerShell penceresinden çalıştırın. Private reponun `git@github.com:KULLANICI/REPO.git` SSH adresini girin. Betiğin gösterdiği public anahtarı GitHub'da repo `Settings > Deploy keys > Add deploy key` bölümüne ekleyin ve **Allow write access** seçeneğini işaretlemeyin. ENTER'a bastığınızda mevcut klasör dosyalar silinmeden GitHub ana dalına bağlanır. Bundan sonra ana yönetim menüsündeki güncelleme seçeneği kullanılabilir.
 
 ### Alternatif: ZIP yükleme
 
-ZIP'i VDS'ye yükleyip `C:\CWork53` altına çıkarın. `Kurulum.ps1` dosyasının bulunduğu klasörü kullanın. Bu yöntem siteyi çalıştırır ancak klasör Git deposu olmadığı için `Guncelle.cmd` kullanılamaz; yeni sürümü tekrar dosya olarak aktarmanız gerekir.
+ZIP'i VDS'ye yükleyip `C:\CWork53` altına çıkarın. `Kurulum.ps1` dosyasının bulunduğu klasörü kullanın. Bu yöntem siteyi çalıştırır ancak klasör Git deposu olmadığı için yönetim menüsündeki güncelleme seçeneği kullanılamaz; yeni sürümü tekrar dosya olarak aktarmanız gerekir.
 
 ## 4. İlk kurulum
 
@@ -62,7 +62,7 @@ CWork 53 otomatik başlatma görevi parola istemez. Güvenli test motorundaki Ub
 
 ## 5. Kendinize ve arkadaşlarınıza VPN erişimi verme
 
-VDS'de `VPN-Kullanici-Ekle.cmd` dosyasını Yönetici olarak çalıştırın. Kendiniz dahil her kişi için ayrı kullanıcı adı girin. Her çalıştırmada `.vds\vpn-clients\KULLANICI.conf` dosyası oluşur. Her kişiye yalnızca kendi dosyasını güvenli biçimde gönderin; aynı dosyayı iki kişiye vermeyin.
+VDS'de `CWork-Yonetim.cmd` dosyasını açıp **VPN kullanıcısı ekle** seçeneğini kullanın. Kendiniz dahil her kişi için ayrı kullanıcı adı girin. Her çalıştırmada `.vds\vpn-clients\KULLANICI.conf` dosyası oluşur. Her kişiye yalnızca kendi dosyasını güvenli biçimde gönderin; aynı dosyayı iki kişiye vermeyin.
 
 Arkadaşın kendi bilgisayarında:
 
@@ -72,7 +72,7 @@ Arkadaşın kendi bilgisayarında:
 4. Tarayıcıda `http://10.53.0.1` adresini açar.
 5. Site hesabını oluşturur veya giriş yapar.
 
-VPN dosyası özel anahtar içerir. Dosya kaybolursa `VPN-Kullanici-Sil.cmd` ile erişimi iptal edin ve gerekiyorsa yeni kullanıcı dosyası oluşturun.
+VPN dosyası özel anahtar içerir. Dosya kaybolursa `CWork-Yonetim.cmd` içindeki **VPN kullanıcısı sil** seçeneğiyle erişimi iptal edin ve gerekiyorsa yeni kullanıcı dosyası oluşturun.
 
 ## 6. İlk site yöneticisi
 
@@ -82,18 +82,13 @@ Kurulum sonunda ilk yönetici anahtarı gösterilir ve `.vds\setup-token.txt` i�
 
 Kod üzerinde kendi bilgisayarınızda çalışın ve değişiklikleri private GitHub reposunun `main` dalına pushlayın. VDS kaynaklarında doğrudan değişiklik yapmayın.
 
-`Guncelle.cmd`; yerel değişiklikleri denetler, GitHub güncellemesinin ileri-sarma olduğunu doğrular, verileri yedekler, kodu çeker, bağımlılıkları/derlemeyi hazırlar ve başarılıysa servisleri yeni sürümle yeniden açar. VDS deploy key'ine yazma yetkisi vermeyin.
+`CWork-Yonetim.cmd` içindeki **GitHubdan güncelle** seçeneği; yerel değişiklikleri denetler, GitHub güncellemesinin ileri-sarma olduğunu doğrular, verileri yedekler, kodu çeker, bağımlılıkları/derlemeyi hazırlar ve başarılıysa servisleri yeni sürümle yeniden açar. VDS deploy key'ine yazma yetkisi vermeyin.
 
 ## 8. Yönetim dosyaları
 
-- `Baslat.cmd`: Web, test motoru ve Caddy'yi başlatır.
-- `Durdur.cmd`: Uygulama işlemlerini kapatır; VPN servisi açık kalır.
-- `Durum.cmd`: Web, test motoru, WireGuard ve VPN kullanıcılarını gösterir.
-- `Yedekle.cmd`: Veritabanı, teslim arşivleri ve WireGuard ayarlarını yedekler.
-- `Guncelle.cmd`: Private GitHub reposundan güncelleme alır.
-- `GitHub-Bagla.cmd`: ZIP kurulumunu private GitHub reposuna salt-okunur deploy key ile bağlar.
-- `VPN-Kullanici-Ekle.cmd`: Kişiye özel VPN dosyası oluşturur.
-- `VPN-Kullanici-Sil.cmd`: Bir kişinin VPN erişimini iptal eder.
+- `CWork-Yonetim.cmd`: Durumu gösteren ana yönetim ekranıdır. Başlatma, durdurma, yeniden başlatma, GitHub güncellemesi, yedekleme, VPN kullanıcı yönetimi ve loglara erişim bu tek menüden yapılır.
+- `Kurulum.ps1`: Yalnızca ilk kurulum veya kurulum onarımı için kullanılır.
+- Gelişmiş PowerShell yardımcıları `deploy\windows-vds` klasöründe tutulur; normal kullanımda doğrudan açılmaları gerekmez.
 
 Günlükler `.vds\logs`, yedekler `backups` klasöründedir. Yedekler WireGuard özel anahtarını içerdiğinden gizli tutulmalıdır.
 
@@ -104,4 +99,4 @@ Günlükler `.vds\logs`, yedekler `backups` klasöründedir. Yedekler WireGuard 
 - Her kişiye ayrı WireGuard anahtarı verin.
 - GitHub deposu private, VDS deploy key'i read-only olsun.
 - `.vds`, `.wrangler`, `.local-data`, `backups`, `.env` ve `node_modules` GitHub'a yüklenmesin.
-- Windows Update ve `Yedekle.cmd` düzenli çalıştırılsın.
+- Windows Update ve `CWork-Yonetim.cmd` içindeki yedekleme düzenli çalıştırılsın.

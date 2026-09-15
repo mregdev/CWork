@@ -44,8 +44,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Yerel klasor GitHub ana dalina baglanamadi.' }
 & $git branch --set-upstream-to=origin/main main
 $changes = @(& $git status --porcelain --untracked-files=normal)
 if ($changes.Count -gt 0) {
-    Write-Warning 'GitHub ile VDS paketinin kaynak dosyalari birebir ayni degil. Guncelle.cmd bu farklar giderilene kadar calismayacak.'
+    Write-Warning 'GitHub ile VDS paketinin kaynak dosyalari birebir ayni degil. Yonetim menusundeki guncelleme bu farklar giderilene kadar calismayacak.'
     $changes | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
 } else {
-    Write-Host 'VDS private GitHub reposuna salt-okunur olarak baglandi. Guncelle.cmd kullanilabilir.' -ForegroundColor Green
+Write-Host 'VDS private GitHub reposuna salt-okunur olarak baglandi. Yonetim menusundeki guncelleme kullanilabilir.' -ForegroundColor Green
 }
