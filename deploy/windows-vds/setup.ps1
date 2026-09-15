@@ -183,13 +183,42 @@ function Initialize-CWorkWsl {
         Write-Host 'Ubuntu zaten WSL2 biciminde.'
     }
 
-    $linuxSetup = 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get install -y bubblewrap build-essential binutils clang git coreutils findutils gawk sed && (id -u cwork >/dev/null 2>&1 || useradd -m -s /bin/bash cwork) && printf "[user]\ndefault=cwork\n[interop]\nappendWindowsPath=false\n" > /etc/wsl.conf'
-    & $wslExe -d Ubuntu -u root --exec /bin/sh -lc $linuxSetup
+    $linuxPackages = @('bubblewrap', 'build-essential', 'binutils', 'clang', 'git', 'coreutils', 'findutils', 'gawk', 'sed')
+    & $wslExe -d Ubuntu -u root --exec /usr/bin/env 'DEBIAN_FRONTEND=noninteractive' /usr/bin/apt-get update
+    if ($LASTEXITCODE -ne 0) { throw 'Ubuntu paket listesi guncellenemedi.' }
+    & $wslExe -d Ubuntu -u root --exec /usr/bin/env 'DEBIAN_FRONTEND=noninteractive' /usr/bin/apt-get install -y @linuxPackages
     if ($LASTEXITCODE -ne 0) { throw 'Ubuntu test araclari kurulurken hata olustu.' }
+
+    & $wslExe -d Ubuntu -u root --exec /usr/bin/id -u cwork 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        & $wslExe -d Ubuntu -u root --exec /usr/sbin/useradd -m -s /bin/bash cwork
+        if ($LASTEXITCODE -ne 0) { throw 'Ubuntu cwork kullanicisi olusturulamadi.' }
+    }
+
+    # Kabuk icinde tirnak ve \n tasimak Windows PowerShell 5.1'de bozulabildigi icin
+    # wsl.conf dosyasini Windows'ta gercek LF satir sonlariyla olusturup Linux'a kuruyoruz.
+    $windowsWslConfig = Join-Path $script:setupTemp 'wsl.conf'
+    $utf8NoBom = New-Object Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($windowsWslConfig, "[user]`ndefault=cwork`n[interop]`nappendWindowsPath=false`n", $utf8NoBom)
+    if ($windowsWslConfig -notmatch '^([A-Za-z]):\\(.*)$') { throw 'Gecici WSL ayar dosyasi yolu donusturulemedi.' }
+    $wslDrive = $Matches[1].ToLowerInvariant()
+    $wslTail = $Matches[2].Replace('\', '/')
+    $linuxWslConfig = "/mnt/$wslDrive/$wslTail"
+    & $wslExe -d Ubuntu -u root --exec /usr/bin/install -m 0644 $linuxWslConfig /etc/wsl.conf
+    if ($LASTEXITCODE -ne 0) { throw 'Ubuntu wsl.conf ayari yazilamadi.' }
+
     & $wslExe --terminate Ubuntu
     Start-Sleep -Seconds 2
-    & $wslExe -d Ubuntu --exec /bin/sh -lc 'test "$(id -u)" -ne 0 && command -v bwrap gcc clang nm git find sort awk sed stat readlink cmp timeout prlimit >/dev/null'
-    if ($LASTEXITCODE -ne 0) { throw 'WSL2 guvenli test ortami dogrulanamadi.' }
+    $defaultUidText = [string](& $wslExe -d Ubuntu --exec /usr/bin/id -u 2>$null | Select-Object -First 1)
+    $defaultUid = 0
+    if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse($defaultUidText.Trim(), [ref]$defaultUid) -or $defaultUid -eq 0) {
+        throw 'Ubuntu varsayilan kullanicisi guvenli cwork hesabi olarak ayarlanamadi.'
+    }
+    foreach ($command in @('bwrap', 'gcc', 'clang', 'nm', 'git', 'find', 'sort', 'awk', 'sed', 'stat', 'readlink', 'cmp', 'timeout', 'prlimit')) {
+        & $wslExe -d Ubuntu --exec /usr/bin/test -x "/usr/bin/$command"
+        if ($LASTEXITCODE -ne 0) { throw "WSL2 test araci eksik: $command" }
+    }
+    Write-Host 'WSL2 guvenli test ortami hazir.'
 }
 
 function Write-CWorkProxyConfig {
