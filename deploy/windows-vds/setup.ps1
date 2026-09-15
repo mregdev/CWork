@@ -209,13 +209,13 @@ function Initialize-CWorkWsl {
 
     & $wslExe --terminate Ubuntu
     Start-Sleep -Seconds 2
-    $defaultUidText = [string](& $wslExe -d Ubuntu --exec /usr/bin/id -u 2>$null | Select-Object -First 1)
-    $defaultUid = 0
-    if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse($defaultUidText.Trim(), [ref]$defaultUid) -or $defaultUid -eq 0) {
-        throw 'Ubuntu varsayilan kullanicisi guvenli cwork hesabi olarak ayarlanamadi.'
+    $sandboxUidText = [string](& $wslExe -d Ubuntu -u cwork --exec /usr/bin/id -u 2>$null | Select-Object -First 1)
+    $sandboxUid = 0
+    if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse($sandboxUidText.Trim(), [ref]$sandboxUid) -or $sandboxUid -eq 0) {
+        throw 'Ubuntu guvenli cwork hesabi dogrulanamadi.'
     }
     foreach ($command in @('bwrap', 'gcc', 'clang', 'nm', 'git', 'find', 'sort', 'awk', 'sed', 'stat', 'readlink', 'cmp', 'timeout', 'prlimit')) {
-        & $wslExe -d Ubuntu --exec /usr/bin/test -x "/usr/bin/$command"
+        & $wslExe -d Ubuntu -u cwork --exec /usr/bin/test -x "/usr/bin/$command"
         if ($LASTEXITCODE -ne 0) { throw "WSL2 test araci eksik: $command" }
     }
     Write-Host 'WSL2 guvenli test ortami hazir.'

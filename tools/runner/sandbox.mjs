@@ -46,7 +46,7 @@ export class SandboxUnavailableError extends Error {
 export async function runSandbox(directory, command, { writable = false, seconds = 3, memory = 256 } = {}) {
   const marker = '__CWORK_SANDBOX_STARTED__\n';
   const result = await runCommand(wslCommand, [
-    '-d', 'Ubuntu', '--exec', '/usr/bin/timeout', '--signal=KILL', `${seconds}s`,
+    '-d', 'Ubuntu', '-u', 'cwork', '--exec', '/usr/bin/timeout', '--signal=KILL', `${seconds}s`,
     '/usr/bin/bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
     '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin',
     '--ro-bind', '/etc/alternatives', '/etc/alternatives',
