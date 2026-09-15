@@ -9,8 +9,10 @@ import {
   Code2,
   FileWarning,
   FolderGit2,
+  ShieldAlert,
   ShieldCheck,
   X,
+  XCircle,
 } from 'lucide-react';
 
 import { AppShell } from '@/components/app-shell';
@@ -87,6 +89,8 @@ function attemptScore(mark: Mark) {
 export function AdminStudentInspection({ userId }: { userId: string }) {
   const [data, setData] = useState<InspectionData | null>(null);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [moderating, setModerating] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -109,6 +113,35 @@ export function AdminStudentInspection({ userId }: { userId: string }) {
       });
     return () => controller.abort();
   }, [userId, revision]);
+
+  async function moderate(mark: Mark, action: 'invalidate' | 'cheating') {
+    if (moderating) return;
+    const label = action === 'cheating' ? 'Cheating · -53' : 'Projeyi geçersiz say · 0';
+    const reason = window.prompt(
+      `${label} kararı için en az 3 karakterlik gerekçe yaz. Bu denemenin proje notu ve verdiği XP yeniden hesaplanacak:`,
+    )?.trim();
+    if (!reason) return;
+    setModerating(`${mark.id}:${action}`);
+    setError('');
+    setMessage('');
+    try {
+      await requestJson(`/api/admin/evaluations/${encodeURIComponent(mark.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, reason }),
+      });
+      setMessage(`${mark.title} / Deneme ${mark.attemptNumber}: ${label} kararı kaydedildi.`);
+      setRevision((value) => value + 1);
+    } catch (reasonValue) {
+      setError(
+        reasonValue instanceof Error
+          ? reasonValue.message
+          : 'Yönetici kararı kaydedilemedi.',
+      );
+    } finally {
+      setModerating(null);
+    }
+  }
 
   const projects = useMemo<ProjectGroup[]>(() => {
     if (!data) return [];
@@ -183,6 +216,8 @@ export function AdminStudentInspection({ userId }: { userId: string }) {
           </div>
           <b><ShieldCheck /> YÖNETİCİ GÖRÜNÜMÜ</b>
         </header>
+        {error ? <p className="form-error admin-inspection-message" role="alert">{error}</p> : null}
+        {message ? <p className="form-success admin-inspection-message">{message}</p> : null}
 
         <section className="admin-inspection-stats" aria-label="Öğrenci özeti">
           <div><span>Level</span><strong>{data.experience.level}</strong></div>
@@ -261,6 +296,31 @@ export function AdminStudentInspection({ userId }: { userId: string }) {
                             ) : mark.decisionReason ? (
                               <p className="admin-decision-note">{mark.decisionReason}</p>
                             ) : null}
+
+                            <div className="admin-attempt-moderation" aria-label="Yönetici proje kararı">
+                              <span>
+                                <ShieldAlert />
+                                <strong>Yönetici kararı</strong>
+                                <small>Not ve bu projeden gelen XP yeniden hesaplanır.</small>
+                              </span>
+                              <Button
+                                disabled={moderating !== null || mark.moderationAction === 'invalidated'}
+                                onClick={() => moderate(mark, 'invalidate')}
+                                variant="outline"
+                              >
+                                {moderating === `${mark.id}:invalidate` ? <Spinner /> : <XCircle />}
+                                {mark.moderationAction === 'invalidated' ? 'Geçersiz · 0 uygulandı' : 'Projeyi geçersiz say · 0'}
+                              </Button>
+                              <Button
+                                className="cheating"
+                                disabled={moderating !== null || mark.moderationAction === 'cheating'}
+                                onClick={() => moderate(mark, 'cheating')}
+                                variant="outline"
+                              >
+                                {moderating === `${mark.id}:cheating` ? <Spinner /> : <ShieldAlert />}
+                                {mark.moderationAction === 'cheating' ? 'Cheating · -53 uygulandı' : 'Cheating olarak işaretle · -53'}
+                              </Button>
+                            </div>
 
                             {failedTests.length ? (
                               <div className="admin-failed-tests">

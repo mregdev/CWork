@@ -1,5 +1,5 @@
 import { clearRateLimit, consumeRateLimit } from '@/lib/server/rate-limit';
-import { createSession, isSameOrigin, normalizeUsername, verifyCredentials } from '@/lib/server/auth';
+import { adminViewModeCookie, createSession, isSameOrigin, normalizeUsername, verifyCredentials } from '@/lib/server/auth';
 import { jsonError, rateLimitError, readJson } from '@/lib/server/responses';
 
 export async function POST(request: Request) {
@@ -20,7 +20,10 @@ export async function POST(request: Request) {
 
     await clearRateLimit('login', subject);
     const session = await createSession(user.id, request);
-    return Response.json({ user }, { headers: { 'Set-Cookie': session.cookie } });
+    const headers = new Headers();
+    headers.append('Set-Cookie', session.cookie);
+    headers.append('Set-Cookie', adminViewModeCookie(null, request));
+    return Response.json({ user }, { headers });
   } catch {
     return jsonError('Giriş yapılamadı.', 400);
   }

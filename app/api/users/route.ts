@@ -1,4 +1,4 @@
-import { getSessionUser } from '@/lib/server/auth';
+import { getActualSessionUser } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { projectInfo } from '@/lib/project-reviews';
 import { jsonError } from '@/lib/server/responses';
@@ -6,13 +6,21 @@ import { jsonError } from '@/lib/server/responses';
 export const dynamic = 'force-dynamic';
 
 async function requireOwner(request: Request) {
-  const user = await getSessionUser(request);
-  return user?.role === 'owner' ? user : null;
+  const user = await getActualSessionUser(request);
+  return user?.actualRole === 'owner' ? user : null;
 }
 
 export async function GET(request: Request) {
-  if (!(await requireOwner(request)))
+  const admin = await requireOwner(request);
+  if (!admin)
     return jsonError('Bu işlem için yönetici hesabı gerekir.', 403);
+  if (admin.adminViewMode === 'student') {
+    return Response.json({
+      adminViewMode: 'student',
+      users: [],
+      evaluationSessions: [],
+    });
+  }
   const db = getDb();
   const [users, enrollments, evaluationSessions] = await Promise.all([
     db
@@ -55,6 +63,7 @@ export async function GET(request: Request) {
       })),
   }));
   return Response.json({
+    adminViewMode: 'admin',
     users: managedUsers,
     evaluationSessions: evaluationSessions.results.map((item) => ({
       ...item,

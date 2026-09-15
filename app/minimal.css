@@ -443,6 +443,57 @@ body {
   font-size: clamp(23px, 2.5vw, 30px);
   font-weight: 520;
 }
+.admin-view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.admin-view-switch button {
+  min-height: 34px;
+  font-size: 11px;
+}
+.admin-view-switch button:disabled {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  color: var(--primary);
+  opacity: .72;
+}
+.student-view-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  color: var(--primary);
+  font: 10px var(--font-geist-mono), monospace;
+}
+.student-view-indicator svg {
+  width: 13px;
+  height: 13px;
+}
+.admin-student-view-card {
+  min-height: 300px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 30px;
+  border: 1px solid var(--border);
+  background: var(--panel-deep);
+  text-align: center;
+}
+.admin-student-view-card > svg {
+  width: 34px;
+  height: 34px;
+  color: var(--primary);
+}
+.admin-student-view-card h2 { font-size: 20px; }
+.admin-student-view-card p {
+  max-width: 560px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.7;
+}
 .page-heading p,
 .people-heading p {
   margin-top: 6px;
@@ -2339,6 +2390,44 @@ body {
   flex: none;
   width: 14px;
 }
+.admin-inspection-message {
+  margin: 10px 0 0;
+}
+.admin-attempt-moderation {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--revision) 35%, var(--border));
+  background: color-mix(in srgb, var(--revision) 5%, transparent);
+}
+.admin-attempt-moderation > span {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+}
+.admin-attempt-moderation > span svg {
+  grid-row: 1 / 3;
+  width: 17px;
+  height: 17px;
+  color: var(--revision);
+}
+.admin-attempt-moderation > span strong { font-size: 11px; }
+.admin-attempt-moderation > span small {
+  color: var(--muted-foreground);
+  font-size: 9px;
+}
+.admin-attempt-moderation button {
+  min-height: 32px;
+  font-size: 10px;
+}
+.admin-attempt-moderation button.cheating {
+  border-color: color-mix(in srgb, var(--revision) 55%, var(--border));
+  color: var(--revision);
+}
 .admin-failed-tests {
   display: grid;
   gap: 0;
@@ -2422,6 +2511,12 @@ body {
   .admin-inspection-stats > div:nth-child(-n+3) {
     border-bottom: 1px solid var(--border);
   }
+  .admin-attempt-moderation {
+    grid-template-columns: 1fr 1fr;
+  }
+  .admin-attempt-moderation > span {
+    grid-column: 1 / -1;
+  }
 }
 @media (max-width: 620px) {
   .admin-inspection-header {
@@ -2456,6 +2551,12 @@ body {
   .admin-attempt-evaluation {
     align-items: flex-start;
     flex-direction: column;
+  }
+  .admin-attempt-moderation {
+    grid-template-columns: 1fr;
+  }
+  .admin-attempt-moderation > span {
+    grid-column: auto;
   }
 }
 .cursus-access-action {

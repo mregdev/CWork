@@ -1,4 +1,5 @@
 import {
+  adminViewModeCookie,
   createSession,
   createUser,
   hasAnyUser,
@@ -19,9 +20,12 @@ export async function POST(request: Request) {
     const input = validateNewUser(body);
     const user = await createUser(input, 'owner');
     const session = await createSession(user.id, request);
+    const headers = new Headers();
+    headers.append('Set-Cookie', session.cookie);
+    headers.append('Set-Cookie', adminViewModeCookie(null, request));
     return Response.json(
       { user },
-      { status: 201, headers: { 'Set-Cookie': session.cookie } },
+      { status: 201, headers },
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Hesap oluşturulamadı.';

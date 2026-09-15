@@ -2,14 +2,18 @@ import { getDb } from '@/lib/server/db';
 import { env } from 'cloudflare:workers';
 
 export const SESSION_COOKIE = 'cwork_session';
+export const ADMIN_VIEW_COOKIE = 'cwork_admin_view';
 const PASSWORD_ITERATIONS = 210_000;
 const SESSION_DAYS = 30;
 
+export type AdminViewMode = 'admin' | 'student';
 export type SessionUser = {
   id: string;
   username: string;
   displayName: string;
   role: 'owner' | 'member';
+  actualRole: 'owner' | 'member';
+  adminViewMode: AdminViewMode;
 };
 
 type UserRow = {
@@ -113,6 +117,8 @@ export async function createUser(
     username: input.username,
     displayName: input.displayName,
     role,
+    actualRole: role,
+    adminViewMode: role === 'owner' ? 'admin' : 'student',
   };
 
   await getDb()
@@ -166,6 +172,8 @@ export async function verifyCredentials(username: string, password: string): Pro
     username: user.username,
     displayName: user.display_name,
     role: user.role,
+    actualRole: user.role,
+    adminViewMode: user.role === 'owner' ? 'admin' : 'student',
   };
 }
 
@@ -182,7 +190,7 @@ function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
-export async function getSessionUser(request: Request): Promise<SessionUser | null> {
+export async function getActualSessionUser(request: Request): Promise<SessionUser | null> {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
   const idHash = await sha256(token);
@@ -199,12 +207,25 @@ export async function getSessionUser(request: Request): Promise<SessionUser | nu
     .first<Omit<UserRow, 'password_salt' | 'password_hash' | 'password_iterations'>>();
 
   if (!user) return null;
+  const adminViewMode: AdminViewMode = user.role === 'owner' && readCookie(request, ADMIN_VIEW_COOKIE) === 'student'
+    ? 'student'
+    : user.role === 'owner' ? 'admin' : 'student';
   return {
     id: user.id,
     username: user.username,
     displayName: user.display_name,
     role: user.role,
+    actualRole: user.role,
+    adminViewMode,
   };
+}
+
+export async function getSessionUser(request: Request): Promise<SessionUser | null> {
+  const user = await getActualSessionUser(request);
+  if (!user) return null;
+  return user.actualRole === 'owner' && user.adminViewMode === 'student'
+    ? { ...user, role: 'member' }
+    : user;
 }
 
 function secureCookieAttribute(request?: Request): string {
@@ -261,6 +282,12 @@ export async function deleteSession(request: Request): Promise<void> {
 
 export function expiredSessionCookie(request?: Request): string {
   return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureCookieAttribute(request)}`;
+}
+
+export function adminViewModeCookie(mode: AdminViewMode | null, request?: Request): string {
+  const value = mode ?? '';
+  const maxAge = mode ? SESSION_DAYS * 24 * 60 * 60 : 0;
+  return `${ADMIN_VIEW_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureCookieAttribute(request)}`;
 }
 
 export function isSameOrigin(request: Request): boolean {

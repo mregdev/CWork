@@ -6,6 +6,7 @@ import {
   Code2,
   ClipboardCheck,
   Eye,
+  EyeOff,
   ListChecks,
   LockKeyhole,
   ShieldCheck,
@@ -60,6 +61,36 @@ type EvaluationSessionItem = {
   reviewerUsername: string | null;
   reviewerName: string | null;
 };
+type AdminViewMode = 'admin' | 'student';
+
+function AdminViewSwitch({
+  mode,
+  busy,
+  change,
+}: {
+  mode: AdminViewMode;
+  busy: boolean;
+  change: (mode: AdminViewMode) => void;
+}) {
+  return (
+    <div className="admin-view-switch" aria-label="Yönetici görünüm modu">
+      <Button
+        disabled={busy || mode === 'student'}
+        onClick={() => change('student')}
+        variant="outline"
+      >
+        <UserRound /> Öğrenci görünümüne geç
+      </Button>
+      <Button
+        disabled={busy || mode === 'admin'}
+        onClick={() => change('admin')}
+        variant="outline"
+      >
+        {busy ? <Spinner /> : <ShieldCheck />} Yönetici görünümüne geç
+      </Button>
+    </div>
+  );
+}
 
 export default function UsersPage() {
   const router = useRouter();
@@ -70,6 +101,8 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [viewMode, setViewMode] = useState<AdminViewMode | null>(null);
+  const [switchingView, setSwitchingView] = useState(false);
   const [unlocking, setUnlocking] = useState<string | null>(null);
   const [assigningBadge, setAssigningBadge] = useState<string | null>(null);
   const [cancellingEnrollment, setCancellingEnrollment] = useState<
@@ -88,6 +121,7 @@ export default function UsersPage() {
           return null;
         }
         const result = (await response.json()) as {
+          adminViewMode: AdminViewMode;
           users: UserItem[];
           evaluationSessions: EvaluationSessionItem[];
           error?: string;
@@ -98,6 +132,7 @@ export default function UsersPage() {
       })
       .then((result) => {
         if (active && result) {
+          setViewMode(result.adminViewMode);
           setUsers(result.users);
           setEvaluationSessions(result.evaluationSessions ?? []);
         }
@@ -117,6 +152,27 @@ export default function UsersPage() {
       active = false;
     };
   }, [router]);
+
+  async function changeViewMode(mode: AdminViewMode) {
+    if (switchingView || viewMode === mode) return;
+    setSwitchingView(true);
+    setError('');
+    try {
+      await requestJson('/api/auth/view-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode }),
+      });
+      window.location.assign(mode === 'student' ? '/' : '/users');
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'Görünüm modu değiştirilemedi.',
+      );
+      setSwitchingView(false);
+    }
+  }
 
   async function unlockCursus(user: UserItem) {
     if (unlocking || !user.piscineComplete || user.cursusAccess) return;
@@ -243,6 +299,40 @@ export default function UsersPage() {
     0,
   );
 
+  if (!loading && viewMode === 'student') {
+    return (
+      <AppShell>
+        <div className="users-shell admin-student-view-shell">
+          <div className="users-content">
+            <div className="users-heading">
+              <span>ADMIN / VIEW MODE</span>
+              <h1>Öğrenci görünümü etkin</h1>
+              <p>
+                Yönetici hesabın açık, fakat normal sayfalarda öğrenciye özel
+                olmayan notlar, teslim kodları ve yönetim işlemleri gizleniyor.
+              </p>
+              <AdminViewSwitch
+                mode="student"
+                busy={switchingView}
+                change={changeViewMode}
+              />
+              {error ? <p className="form-error" role="alert">{error}</p> : null}
+            </div>
+            <section className="admin-student-view-card">
+              <EyeOff />
+              <h2>Yönetici verileri kapalı</h2>
+              <p>
+                Siteyi öğrencilerin gördüğü izinler ve veri sınırlarıyla test
+                ediyorsun. Yönetim ekranlarını açmak için yukarıdaki yönetici
+                görünümü düğmesini kullan.
+              </p>
+            </section>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell>
       <div className="users-shell">
@@ -254,6 +344,13 @@ export default function UsersPage() {
               Kayıt olan herkes kendi C havuzu ve ana eğitim ilerlemesine
               sahiptir. Yönetici yalnızca erişim ve teslim süreçlerini yönetir.
             </p>
+            {viewMode === 'admin' ? (
+              <AdminViewSwitch
+                mode="admin"
+                busy={switchingView}
+                change={changeViewMode}
+              />
+            ) : null}
             {error ? (
               <p className="form-error" role="alert">
                 {error}

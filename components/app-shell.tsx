@@ -11,7 +11,14 @@ import { MemberAvatar } from '@/components/member-avatar';
 import { requestJson } from '@/lib/client-api';
 import { AppearanceControls } from '@/components/appearance';
 
-type User = { id: string; username: string; displayName: string; role: 'owner' | 'member' };
+type User = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'owner' | 'member';
+  actualRole?: 'owner' | 'member';
+  adminViewMode?: 'admin' | 'student';
+};
 const links = [
   { href: '/', label: 'Genel görünüm', icon: LayoutDashboard, group: 'ÇALIŞMA ALANI' },
   { href: '/projects', label: 'Projeler', icon: BriefcaseBusiness, group: '' },
@@ -68,6 +75,8 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState(false);
   const ownProfile = user ? '/profiles/' + encodeURIComponent(user.username) : '/profile';
+  const actualAdmin = user?.actualRole === 'owner' || user?.role === 'owner';
+  const testingStudentView = actualAdmin && user?.adminViewMode === 'student';
   const title = path.startsWith('/projects/') ? 'Proje' : path.startsWith('/profiles/') ? 'Öğrenci profili' : path.startsWith('/users/') ? 'Öğrenci inceleme' : path === '/users' ? 'Kullanıcı yönetimi' : path === '/settings' ? 'Kullanıcı ayarları' : links.find((l) => l.href === path)?.label ?? 'Profilim';
   const navigate = (event: React.MouseEvent) => {
     if (busy) { event.preventDefault(); setError('Test sürüyor. Sonuç kaydedilene kadar bu sayfada bekle.'); }
@@ -85,12 +94,12 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
       <Link className="campus-brand" href="/" onClick={navigate} aria-label="53 ana sayfa" title="53 ana sayfa"><Image className="site-mark" src="/53.png" alt="" width={269} height={152} priority /><span>LOCAL INTRA<small>Birlikte öğreniyoruz.</small></span></Link>
       <nav className="campus-nav" aria-label="Ana menü">
         {links.map(({ href, label, icon: Icon, group }) => <div key={href}>{group ? <p>{group}</p> : null}<Link href={href === '/profile' ? ownProfile : href} onClick={navigate} aria-label={label} title={label} aria-current={(href === '/profile' ? path === ownProfile : path === href) ? 'page' : undefined}><Icon /><span>{label}</span>{href === '/cursus' ? <small>02</small> : href === '/piscine' ? <small>01</small> : null}</Link></div>)}
-        {user?.role === 'owner' ? <Link href="/users" onClick={navigate} aria-label="Kullanıcı yönetimi" title="Kullanıcı yönetimi" aria-current={path === '/users' || path.startsWith('/users/') ? 'page' : undefined}><ShieldCheck /><span>Kullanıcı yönetimi</span></Link> : null}
+        {actualAdmin ? <Link href="/users" onClick={navigate} aria-label={testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'} title={testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'} aria-current={path === '/users' || path.startsWith('/users/') ? 'page' : undefined}><ShieldCheck /><span>{testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'}</span></Link> : null}
       </nav>
       <div className="campus-local"><i /> Yalnızca yerel sunucu<small>Teslimler ve ilerleme kişiye özeldir.</small></div>
     </Sidebar>
     <div className="campus-main">
-      <header className="campus-topbar"><div className="campus-breadcrumb"><SidebarTrigger aria-label="Menüyü aç veya kapat" /><span>Intra</span><ChevronRight /><strong>{title}</strong></div><div className="campus-account"><details className="campus-appearance-dropdown"><summary aria-label="Görünüm ayarları"><Palette /></summary><div><span>Görünüm</span><AppearanceControls /></div></details><details className="campus-profile-menu"><summary className="campus-profile" aria-label="Profil menüsünü aç"><MemberAvatar id={user?.id ?? ''} name={user?.displayName ?? '53'} /><span>{user?.displayName ?? 'Profilim'}</span><ChevronRight aria-hidden="true" /></summary><div className="campus-profile-menu-panel"><span>{user?.displayName ?? 'Profilim'}</span><Link href={ownProfile} onClick={navigate}><UserRound /> Profilim</Link><Link href="/settings" onClick={navigate}><Settings /> Kullanıcı ayarları</Link></div></details><Button variant="ghost" size="icon" onClick={logout} disabled={busy || leaving} aria-label="Oturumu kapat"><LogOut /></Button></div></header>
+      <header className="campus-topbar"><div className="campus-breadcrumb"><SidebarTrigger aria-label="Menüyü aç veya kapat" /><span>Intra</span><ChevronRight /><strong>{title}</strong></div><div className="campus-account">{testingStudentView ? <Link className="student-view-indicator" href="/users"><UserRound /> Öğrenci görünümü</Link> : null}<details className="campus-appearance-dropdown"><summary aria-label="Görünüm ayarları"><Palette /></summary><div><span>Görünüm</span><AppearanceControls /></div></details><details className="campus-profile-menu"><summary className="campus-profile" aria-label="Profil menüsünü aç"><MemberAvatar id={user?.id ?? ''} name={user?.displayName ?? '53'} /><span>{user?.displayName ?? 'Profilim'}</span><ChevronRight aria-hidden="true" /></summary><div className="campus-profile-menu-panel"><span>{user?.displayName ?? 'Profilim'}</span><Link href={ownProfile} onClick={navigate}><UserRound /> Profilim</Link><Link href="/settings" onClick={navigate}><Settings /> Kullanıcı ayarları</Link></div></details><Button variant="ghost" size="icon" onClick={logout} disabled={busy || leaving} aria-label="Oturumu kapat"><LogOut /></Button></div></header>
       {error ? <p className="shell-error" role="alert">{error}</p> : null}
       <main id="main-content" className={`campus-content${contentClassName ? ` ${contentClassName}` : ''}`}>{children}</main>
       <footer className="campus-footer"><span>53 · Kendi hızında, sağlam temellerle.</span><span>LOCAL INTRA</span></footer>
