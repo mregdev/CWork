@@ -209,9 +209,11 @@ function Initialize-CWorkWsl {
 
     & $wslExe --terminate Ubuntu
     Start-Sleep -Seconds 2
-    $sandboxUidText = [string](& $wslExe -d Ubuntu -u cwork --exec /usr/bin/id -u 2>$null | Select-Object -First 1)
+    $sandboxUidOutput = @(& $wslExe -d Ubuntu -u cwork --exec /usr/bin/id -u 2>$null)
+    $sandboxUidExitCode = $LASTEXITCODE
+    $sandboxUidText = (($sandboxUidOutput -join '') -replace "`0", '').Trim()
     $sandboxUid = 0
-    if ($LASTEXITCODE -ne 0 -or -not [int]::TryParse($sandboxUidText.Trim(), [ref]$sandboxUid) -or $sandboxUid -eq 0) {
+    if ($sandboxUidExitCode -ne 0 -or -not [int]::TryParse($sandboxUidText, [ref]$sandboxUid) -or $sandboxUid -eq 0) {
         throw 'Ubuntu guvenli cwork hesabi dogrulanamadi.'
     }
     foreach ($command in @('bwrap', 'gcc', 'clang', 'nm', 'git', 'find', 'sort', 'awk', 'sed', 'stat', 'readlink', 'cmp', 'timeout', 'prlimit')) {
