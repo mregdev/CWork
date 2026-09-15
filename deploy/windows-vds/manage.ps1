@@ -10,7 +10,6 @@ $OutputEncoding = $utf8
 Assert-CWorkAdministrator
 
 $root = Get-CWorkRoot
-$powershell = (Get-Command powershell.exe -ErrorAction Stop).Source
 
 function Wait-CWorkManager {
     Write-Host ''
@@ -32,15 +31,19 @@ function Invoke-CWorkScript {
     Write-Host ''
     Write-Host "Islem calistiriliyor: $Name" -ForegroundColor Cyan
     Write-Host ('-' * 64)
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File $scriptPath @Arguments
-    $exitCode = $LASTEXITCODE
-    Write-Host ('-' * 64)
-    if ($exitCode -eq 0) {
+    try {
+        # Run management scripts in this console. Spawning another PowerShell
+        # caused the menu to wait even after the detached site processes were up.
+        & $scriptPath @Arguments
+        Write-Host ('-' * 64)
         Write-Host 'Islem tamamlandi.' -ForegroundColor Green
         return $true
+    } catch {
+        Write-Host ('-' * 64)
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        Write-Host 'Islem hata ile tamamlandi.' -ForegroundColor Red
+        return $false
     }
-    Write-Host "Islem hata ile tamamlandi. Hata kodu: $exitCode" -ForegroundColor Red
-    return $false
 }
 
 $running = $true
@@ -51,9 +54,11 @@ while ($running) {
     Write-Host ('=' * 64) -ForegroundColor Cyan
     Write-Host ''
 
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'status.ps1')
-    if ($LASTEXITCODE -ne 0) {
+    try {
+        & (Join-Path $PSScriptRoot 'status.ps1')
+    } catch {
         Write-Host 'Durum bilgisi okunamadi. Loglari kontrol edin.' -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor DarkRed
     }
 
     Write-Host ''

@@ -17,7 +17,7 @@ Write-Host 'GitHub degisiklikleri kontrol ediliyor...'
 if ($LASTEXITCODE -ne 0) { throw 'GitHub deposuna erisilemedi.' }
 $current = (& git.exe rev-parse HEAD).Trim()
 $remote = (& git.exe rev-parse "origin/$Branch").Trim()
-if ($current -eq $remote) { Write-Host 'Sunucu zaten guncel.' -ForegroundColor Green; exit 0 }
+if ($current -eq $remote) { Write-Host 'Sunucu zaten guncel.' -ForegroundColor Green; return }
 & git.exe merge-base --is-ancestor $current $remote
 if ($LASTEXITCODE -ne 0) { throw 'Uzak dal ileri-sarma degil. Sunucuda otomatik birlestirme yapilmadi.' }
 

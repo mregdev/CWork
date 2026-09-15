@@ -34,7 +34,7 @@ if ($existingState) {
     foreach ($entry in @($existingState.processes)) {
         if (-not (Test-CWorkProcessIdentity -Entry $entry)) { $allAlive = $false }
     }
-    if ($allAlive -and (Test-CWorkHttp -Uri 'http://127.0.0.1:3000/login') -and (Test-CWorkHttp -Uri 'http://127.0.0.1:43142/health')) {
+    if ($allAlive -and (Test-CWorkTcpPort -Port 3000) -and (Test-CWorkTcpPort -Port 43142) -and (Test-CWorkTcpPort -Port 80)) {
         if (-not $Quiet) { Write-Host "CWork 53 zaten acik: $($config.publicUrl)" -ForegroundColor Green }
         return
     }
@@ -91,15 +91,15 @@ try {
 
     $webReady = $false
     $runnerReady = $false
-    Write-CWorkStartupProgress 'Web ve test motoru saglik denetimi yapiliyor...'
+    Write-CWorkStartupProgress 'Web ve test motoru baglanti denetimi yapiliyor...'
     for ($attempt = 0; $attempt -lt 45; $attempt++) {
         foreach ($entry in $started) {
             if (-not (Test-CWorkProcessIdentity -Entry $entry)) {
                 throw "$($entry.name) islemi baslatildiktan sonra kapandi. .vds\logs klasorundeki en yeni $($entry.name) hata gunlugunu kontrol edin."
             }
         }
-        if (-not $webReady) { $webReady = Test-CWorkHttp -Uri 'http://127.0.0.1:3000/login' -TimeoutSec 2 }
-        if (-not $runnerReady) { $runnerReady = Test-CWorkHttp -Uri 'http://127.0.0.1:43142/health' -TimeoutSec 3 }
+        if (-not $webReady) { $webReady = (Test-CWorkTcpPort -Port 3000) -and (Test-CWorkTcpPort -Port 80) }
+        if (-not $runnerReady) { $runnerReady = Test-CWorkTcpPort -Port 43142 }
         if ($webReady -and $runnerReady) { break }
         if (-not $Quiet -and $attempt % 5 -eq 0) {
             $webState = if ($webReady) { 'hazir' } else { 'bekleniyor' }
@@ -108,8 +108,8 @@ try {
         }
         Start-Sleep -Seconds 1
     }
-    if (-not $webReady) { throw 'Web uygulamasi zamaninda acilmadi. .vds\logs klasorunu kontrol edin.' }
-    if (-not $runnerReady) { throw 'Guvenli test motoru acilmadi. WSL2 ve Bubblewrap kurulumunu kontrol edin.' }
+    if (-not $webReady) { throw 'Web uygulamasi zamaninda baglanti kabul etmedi. .vds\logs klasorunu kontrol edin.' }
+    if (-not $runnerReady) { throw 'Guvenli test motoru zamaninda baglanti kabul etmedi. WSL2 ve Bubblewrap kurulumunu kontrol edin.' }
 
     if (-not $Quiet) {
         Write-Host "CWork 53 hazir: $($config.publicUrl)" -ForegroundColor Green

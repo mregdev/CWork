@@ -50,6 +50,28 @@ function Test-CWorkHttp {
     }
 }
 
+function Test-CWorkTcpPort {
+    param(
+        [Parameter(Mandatory = $true)][int]$Port,
+        [string]$Address = '127.0.0.1',
+        [int]$TimeoutMs = 750
+    )
+    $client = New-Object Net.Sockets.TcpClient
+    $waitHandle = $null
+    try {
+        $connection = $client.BeginConnect($Address, $Port, $null, $null)
+        $waitHandle = $connection.AsyncWaitHandle
+        if (-not $waitHandle.WaitOne($TimeoutMs, $false)) { return $false }
+        $client.EndConnect($connection)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($waitHandle) { $waitHandle.Dispose() }
+        $client.Dispose()
+    }
+}
+
 function Get-CWorkPortOwner {
     param([Parameter(Mandatory = $true)][int]$Port)
     $connection = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1
