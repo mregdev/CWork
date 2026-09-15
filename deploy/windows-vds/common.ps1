@@ -64,6 +64,51 @@ function Stop-CWorkProcessTree {
     Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
 }
 
+function Stop-CWorkProcessesForMaintenance {
+    param([Parameter(Mandatory = $true)][string]$RootPath)
+
+    $statePath = Join-Path $RootPath '.vds\state.json'
+    $state = Get-CWorkState
+    if ($state) {
+        foreach ($entry in @($state.processes)) {
+            if (Test-CWorkProcessIdentity -Entry $entry) {
+                Stop-CWorkProcessTree -ProcessId ([int]$entry.pid)
+            }
+        }
+        Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+    }
+
+    # Eksik/eski state dosyasi varsa da yalnizca bu CWork klasorunden
+    # calisan Node, workerd ve Caddy sureclerini sonlandir.
+    $rootPattern = [regex]::Escape([IO.Path]::GetFullPath($RootPath).TrimEnd('\'))
+    $projectProcesses = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -in @('node.exe', 'workerd.exe', 'caddy.exe') -and
+        $_.CommandLine -and $_.CommandLine -match $rootPattern
+    })
+    foreach ($process in $projectProcesses) {
+        Stop-CWorkProcessTree -ProcessId ([int]$process.ProcessId)
+    }
+    if ($state -or $projectProcesses.Count -gt 0) {
+        Write-Host 'Bagimlilik yenilemesi icin acik CWork islemleri kapatildi.'
+        Start-Sleep -Seconds 2
+    }
+}
+
+function Install-CWorkNpmDependencies {
+    param([Parameter(Mandatory = $true)][string]$RootPath)
+
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        Stop-CWorkProcessesForMaintenance -RootPath $RootPath
+        & npm.cmd ci --no-audit --no-fund
+        if ($LASTEXITCODE -eq 0) { return }
+        if ($attempt -lt 3) {
+            Write-Warning "npm bagimliliklari kilit nedeniyle kurulamadi; yeniden deneniyor ($attempt/3)."
+            Start-Sleep -Seconds (2 * $attempt)
+        }
+    }
+    throw 'npm bagimlilik kurulumu uc denemede tamamlanamadi.'
+}
+
 function Get-CWorkWireGuardExe {
     $path = Join-Path $env:ProgramFiles 'WireGuard\wireguard.exe'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'WireGuard kurulu degil. Kurulum.ps1 dosyasini yeniden calistirin.' }

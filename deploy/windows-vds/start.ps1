@@ -29,7 +29,7 @@ if ($existingState) {
     }
     if ($allAlive -and (Test-CWorkHttp -Uri 'http://127.0.0.1:3000/login') -and (Test-CWorkHttp -Uri 'http://127.0.0.1:43142/health')) {
         if (-not $Quiet) { Write-Host "CWork 53 zaten acik: $($config.publicUrl)" -ForegroundColor Green }
-        exit 0
+        return
     }
     & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet
 }

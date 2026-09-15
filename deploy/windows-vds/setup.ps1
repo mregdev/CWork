@@ -322,8 +322,7 @@ try {
     Install-CWorkWireGuard
 
     Set-Location -LiteralPath $root
-    & npm.cmd ci --no-audit --no-fund
-    if ($LASTEXITCODE -ne 0) { throw 'npm bagimlilik kurulumu basarisiz.' }
+    Install-CWorkNpmDependencies -RootPath $root
     & npm.cmd run build:vds
     if ($LASTEXITCODE -ne 0) { throw 'Uretim derlemesi basarisiz.' }
     & npm.cmd run db:migrate

@@ -24,12 +24,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Uzak dal ileri-sarma degil. Sunucuda otomatik 
 & (Join-Path $PSScriptRoot 'backup.ps1')
 & git.exe pull --ff-only origin $Branch
 if ($LASTEXITCODE -ne 0) { throw 'Kod guncellemesi indirilemedi.' }
-& npm.cmd ci --no-audit --no-fund
-if ($LASTEXITCODE -ne 0) { throw 'Yeni bagimliliklar kurulamadi. Calisan site durdurulmadi.' }
+Install-CWorkNpmDependencies -RootPath $root
 & npm.cmd run build:vds
-if ($LASTEXITCODE -ne 0) { throw 'Yeni surum derlenemedi. Calisan site durdurulmadi; loglari inceleyin.' }
+if ($LASTEXITCODE -ne 0) { throw 'Yeni surum derlenemedi; loglari inceleyin.' }
 
-& (Join-Path $PSScriptRoot 'stop.ps1') -Quiet
 try {
     & npm.cmd run db:migrate
     if ($LASTEXITCODE -ne 0) { throw 'Veritabani migrasyonu basarisiz.' }

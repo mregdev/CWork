@@ -9,7 +9,7 @@ $statePath = Join-Path $root '.vds\state.json'
 $state = Get-CWorkState
 if (-not $state) {
     if (-not $Quiet) { Write-Host 'CWork 53 zaten kapali.' }
-    exit 0
+    return
 }
 
 $stopped = 0
