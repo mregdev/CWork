@@ -23,6 +23,44 @@ function Invoke-CWorkDownload {
     Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $OutFile
 }
 
+function Install-CWorkVCRuntime {
+    $runtimeKey = 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64'
+    $runtime = Get-ItemProperty -LiteralPath $runtimeKey -ErrorAction SilentlyContinue
+    $runtimeVersion = $null
+    if ($runtime -and $runtime.Installed -eq 1 -and $runtime.Version) {
+        try { $runtimeVersion = [version](([string]$runtime.Version).TrimStart('v')) } catch {}
+    }
+
+    # Modern workerd surumleri guncel Visual C++ v14 calisma zamani ister.
+    # Eski Windows Server kurulumlarindaki onceki v14 paketlerini yerinde guncelle.
+    if ($runtimeVersion -and $runtimeVersion -ge [version]'14.40.0.0') {
+        Write-Host "Microsoft Visual C++ Runtime hazir: $runtimeVersion"
+        return
+    }
+
+    $installerPath = Join-Path $script:setupTemp 'vc_redist.x64.exe'
+    Invoke-CWorkDownload -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile $installerPath
+    $signature = Get-AuthenticodeSignature -LiteralPath $installerPath
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+        throw 'Microsoft Visual C++ Runtime dijital imzasi dogrulanamadi.'
+    }
+
+    $installer = Start-Process -FilePath $installerPath -ArgumentList @('/install', '/quiet', '/norestart') -Wait -PassThru
+    if ($installer.ExitCode -notin @(0, 1638, 3010)) {
+        throw "Microsoft Visual C++ Runtime kurulumu basarisiz (kod $($installer.ExitCode))."
+    }
+    if ($installer.ExitCode -eq 3010) {
+        Write-Warning 'Microsoft Visual C++ Runtime kuruldu. Sunucuyu yeniden baslatin, sonra ayni Kurulum.ps1 komutunu tekrar calistirin.'
+        exit 3010
+    }
+
+    $runtime = Get-ItemProperty -LiteralPath $runtimeKey -ErrorAction SilentlyContinue
+    if (-not $runtime -or $runtime.Installed -ne 1) {
+        throw 'Microsoft Visual C++ Runtime kuruldu ancak dogrulanamadi.'
+    }
+    Write-Host "Microsoft Visual C++ Runtime hazir: $($runtime.Version)"
+}
+
 function Install-CWorkNode {
     $usable = $false
     $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
@@ -285,6 +323,7 @@ New-Item -ItemType Directory -Path $bin -Force | Out-Null
 
 try {
     Initialize-CWorkWsl
+    Install-CWorkVCRuntime
     Install-CWorkNode
     Install-CWorkGit
     Install-CWorkCaddy -Destination $bin
