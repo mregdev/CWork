@@ -142,6 +142,11 @@ export async function getUserProgress(userId: string) {
     const raw = JSON.parse(latestEvaluation?.details_json ?? 'null');
     if (latestEvaluation && isRunnerResult(raw, latestEvaluation.item_id)) latestDetails = raw;
   } catch { /* Older records may lack valid structured feedback. */ }
+  const latestAwaitingPeer = Boolean(
+    latestEvaluation?.scope === 'piscine' && latestDetails &&
+    latestEvaluation.outcome === 'passed' && !latestDecision &&
+    !latestEvaluation.moderation_action,
+  );
 
   return {
     enrollments,
@@ -160,7 +165,15 @@ export async function getUserProgress(userId: string) {
       try { details = details_json ? JSON.parse(details_json) : null; } catch { /* Keep the recorded grade available. */ }
       const validDetails = isRunnerResult(details, evaluation.item_id) ? details : null;
       const decision = evaluation.moderation_action ? undefined : peers.get(evaluation.id);
-      return { ...evaluation, outcome: decision?.outcome ?? evaluation.outcome, details: validDetails,
+      const evaluationPending = Boolean(
+        evaluation.scope === 'piscine' && validDetails &&
+        evaluation.outcome === 'passed' && !decision &&
+        !evaluation.moderation_action,
+      );
+      return { ...evaluation,
+        score: evaluationPending ? null : evaluation.score,
+        outcome: decision?.outcome ?? evaluation.outcome, details: validDetails,
+        evaluationPending,
         effective: effectiveGrades.some((grade) => grade.evaluationId === evaluation.id),
         peerScore: decision?.peer_score ?? null, combinedScore: decision?.score ?? null };
     }),
@@ -187,10 +200,14 @@ export async function getUserProgress(userId: string) {
       : null,
     currentReview: latestEvaluation
       ? {
-          outcome: latestDecision?.outcome ?? latestEvaluation.outcome,
-          title: `${projectInfo(latestEvaluation.scope, latestEvaluation.item_id)?.title ?? latestEvaluation.item_id} · ${evaluationLabel(latestDecision?.outcome ?? latestEvaluation.outcome, latestDetails)}`,
-          message: latestEvaluation.summary,
-          score: latestDecision?.score ?? latestEvaluation.score,
+          outcome: latestAwaitingPeer ? 'waiting' as const : (latestDecision?.outcome ?? latestEvaluation.outcome),
+          title: latestAwaitingPeer
+            ? `${projectInfo(latestEvaluation.scope, latestEvaluation.item_id)?.title ?? latestEvaluation.item_id} · Değerlendirme bekleniyor`
+            : `${projectInfo(latestEvaluation.scope, latestEvaluation.item_id)?.title ?? latestEvaluation.item_id} · ${evaluationLabel(latestDecision?.outcome ?? latestEvaluation.outcome, latestDetails)}`,
+          message: latestAwaitingPeer
+            ? 'Otomatik test tamamlandı. Nihai sonuç için akran değerlendirmesi bekleniyor.'
+            : latestEvaluation.summary,
+          score: latestAwaitingPeer ? null : (latestDecision?.score ?? latestEvaluation.score),
           updatedAt: latestEvaluation.created_at,
         }
       : {

@@ -37,7 +37,7 @@ type Evaluation = {
   id: string;
   scope: 'piscine' | 'cursus';
   item_id: string;
-  score: number;
+  score: number | null;
   outcome: 'passed' | 'revision';
   details: AutomatedEvaluationResult | null;
   combinedScore: number | null;
@@ -168,8 +168,11 @@ export function ProjectWorkspace({
   const latest = enrollment
     ? enrolledAttempt
     : (effectiveAttempt ?? chronologicalLatest);
-  const evaluationRequest = !viewingAnother && latest
-    ? data?.evaluationRequests.find((item) => item.evaluationId === latest.id) ?? null
+  const evaluationRequest = latest
+    ? (viewingAnother
+        ? viewedProject?.evaluationRequests
+        : data?.evaluationRequests
+      )?.find((item) => item.evaluationId === latest.id) ?? null
     : null;
   const historyRefreshToken = viewingAnother && viewedProject
     ? [
@@ -188,12 +191,14 @@ export function ProjectWorkspace({
     : '';
   const displayed = viewingAnother ? latest?.details ?? null : result ?? latest?.details ?? null;
   const policy = gradingPolicy(projectId);
-  const score = result?.score ?? latest?.combinedScore ?? latest?.score ?? effectiveGrade?.score ?? null;
-  const awaitingPeer = viewingAnother
-    ? Boolean(enrollment?.submitted && latest && !viewedProject?.reviews.some(
-        (review) => review.evaluation_id === latest.id && review.status === 'completed',
-      ))
-    : Boolean(enrollment?.submitted && latest && evaluationRequest?.status !== 'completed');
+  const awaitingPeer = Boolean(
+    enrollment?.submitted && latest && evaluationRequest?.status !== 'completed',
+  );
+  const rawScore = result?.score ?? latest?.combinedScore ?? latest?.score ?? effectiveGrade?.score ?? null;
+  const score = awaitingPeer ? null : rawScore;
+  const adminAutomatedScore = awaitingPeer && viewingAnother && user?.role === 'owner'
+    ? latest?.score ?? null
+    : null;
   const outcome = enrollment && !enrollment.submitted
     ? 'waiting'
     : awaitingPeer
@@ -278,7 +283,9 @@ export function ProjectWorkspace({
           signal: AbortSignal.timeout(270_000),
         },
       );
-      setResult(evaluation);
+      // A passed automated test is only provisional. Keep the learner-facing
+      // grade hidden until the required peer evaluation is completed.
+      setResult(evaluation.outcome === 'passed' ? null : evaluation);
       try {
         setData(await requestJson<ProjectProgress>('/api/progress'));
       } catch {
@@ -411,7 +418,9 @@ export function ProjectWorkspace({
                 ) : null}
               </strong>
               <p>
-                Geçme notu {displayed?.passScore ?? policy.passScore}
+                {awaitingPeer
+                  ? 'Değerlendirme bekleniyor'
+                  : `Geçme notu ${displayed?.passScore ?? policy.passScore}`}
               </p>
             </div>
             <p className="project-effort">Bireysel · about {project.durationDays ?? 3} days · {project.xp ?? 0} XP</p>
@@ -484,7 +493,9 @@ export function ProjectWorkspace({
                           ? 'Kayıtlı'
                           : 'Kayıt yok'
                   : enrollment
-                    ? enrollment.submitted
+                    ? awaitingPeer
+                      ? 'Değerlendirme bekleniyor'
+                      : enrollment.submitted
                       ? 'Teslim edildi'
                       : 'Kayıtlı · Bekliyor'
                     : project.status === 'passed'
@@ -494,6 +505,13 @@ export function ProjectWorkspace({
                     : 'Kayıt bekliyor'}
               </b>
             </div>
+            {adminAutomatedScore !== null ? (
+              <div className="admin-automated-result">
+                <span>YÖNETİCİ / TEST MOTORU</span>
+                <strong>{adminAutomatedScore}/100</strong>
+                <p>Bu otomatik test sonucudur; nihai proje notu değildir.</p>
+              </div>
+            ) : null}
             {enrollment?.deadline_at ? <p className="project-deadline">Son teslim: {deadlineLabel(enrollment.deadline_at)} · yaklaşık 3 gün</p> : null}
             {viewingAnother ? (
               <div className="project-readonly-panel">
@@ -583,6 +601,8 @@ export function ProjectWorkspace({
               scope="piscine"
               projectId={project.id}
               refreshToken={historyRefreshToken}
+              pendingEvaluationId={awaitingPeer ? latest?.id : undefined}
+              showPendingAutomatedScore={user.role === 'owner' && viewingAnother}
             />
           </section>
         </div>

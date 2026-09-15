@@ -130,8 +130,19 @@ const multiBonusProjects = new Set([
   'ft_transcendence',
 ]);
 
+function pendingPeerEvaluation(mark: Mark) {
+  return mark.evaluationPending;
+}
+
 function ProfileMarkScore({ mark }: { mark: Mark }) {
-  const score = mark.combinedScore ?? mark.score;
+  if (pendingPeerEvaluation(mark))
+    return (
+      <b className="pending">
+        <Clock3 aria-hidden="true" />
+        <span>Bekliyor</span>
+      </b>
+    );
+  const score = mark.combinedScore ?? mark.score ?? 0;
   const bonus = score > 100;
   const multiBonus =
     bonus && multiBonusProjects.has(mark.item_id.toLowerCase());
@@ -190,7 +201,8 @@ function ProfileMarkIdentity({
       <small>
         {relativeAge(mark.created_at)}
         {retryCount ? ` · ${retryCount} retry` : ''}
-        {mark.effective ? ' · geçerli not' : ''}
+        {mark.effective && !pendingPeerEvaluation(mark) ? ' · geçerli not' : ''}
+        {pendingPeerEvaluation(mark) ? ' · değerlendirme bekleniyor' : ''}
       </small>
     </span>
   );
@@ -428,7 +440,9 @@ export function ProfileScreen({ username }: { username: string }) {
   const own = data.viewerId === data.profile.id;
   const enrolled = data.enrollments.filter((e) => e.scope === scope);
   const pendingEnrollments = enrolled.filter((item) => !item.submitted);
-  const passed = projects.filter((p) => p.latest.outcome === 'passed').length;
+  const passed = projects.filter(
+    (p) => p.latest.outcome === 'passed' && !pendingPeerEvaluation(p.latest),
+  ).length;
   const projectTotal = new Set([
     ...projects.map((p) => p.latest.item_id),
     ...enrolled.map((e) => e.item_id),

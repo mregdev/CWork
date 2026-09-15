@@ -1,7 +1,8 @@
-import { findProfile, profileMarks, projectPeerReviews, listProfiles, ProfileError } from '@/lib/server/profiles';
+import { findProfile, profileMarks, projectPeerReviews, listProfiles, ProfileError, redactPendingEvaluationScores } from '@/lib/server/profiles';
 import { profileApi } from '@/lib/server/profile-api';
 import { projectInfo } from '@/lib/project-reviews';
 import { userEnrollments } from '@/lib/server/enrollments';
+import { projectEvaluationRequests } from '@/lib/server/evaluation-requests';
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request, context: { params: Promise<{ username: string; scope: string; projectId: string }> }) {
   const { username, scope, projectId } = await context.params;
@@ -13,11 +14,13 @@ export async function GET(request: Request, context: { params: Promise<{ usernam
     const enrollment = (await userEnrollments(profile.id)).find((r) => r.scope === scope && r.item_id === projectId) ?? null;
     if (!marks.length && !enrollment) throw new ProfileError('Bu proje için henüz kayıt veya değerlendirme yok.', 404);
     const reviews = await projectPeerReviews(profile.id, scope, projectId);
+    const evaluationRequests = await projectEvaluationRequests(profile.id, scope, projectId);
     const visibleReviews = user.id === profile.id || user.role === 'owner'
       ? reviews
       : reviews.filter((review) => review.reviewer_id === user.id);
-    return { viewerId: user.id, viewerRole: user.role, profile, project, scope, projectId, marks, enrollment,
-      reviews: visibleReviews,
+    return { viewerId: user.id, viewerRole: user.role, profile, project, scope, projectId,
+      marks: redactPendingEvaluationScores(marks, user.role === 'owner'), enrollment,
+      reviews: visibleReviews, evaluationRequests,
       peers: user.id === profile.id ? (await listProfiles()).filter((p) => p.id !== user.id) : [] };
   });
 }

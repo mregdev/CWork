@@ -23,11 +23,15 @@ export function ProjectHistoryPanel({
   scope,
   projectId,
   refreshToken,
+  pendingEvaluationId,
+  showPendingAutomatedScore = false,
 }: {
   username: string;
   scope: string;
   projectId: string;
   refreshToken: string;
+  pendingEvaluationId?: string;
+  showPendingAutomatedScore?: boolean;
 }) {
   const [data, setData] = useState<ProjectData | null>(null);
   const [error, setError] = useState('');
@@ -74,6 +78,7 @@ export function ProjectHistoryPanel({
       {!data && !error ? <p className="embedded-history-state"><Clock3 /> Geçmiş yükleniyor</p> : null}
       {data && !marks.length ? <p className="embedded-history-state"><Clock3 /> Henüz bir deneme yok.</p> : null}
       {marks.map((mark) => {
+        const pending = mark.id === pendingEvaluationId;
         const reviews = data?.reviews.filter((review) => review.evaluation_id === mark.id) ?? [];
         const failed = mark.details?.results.filter((result) => result.status === 'failed') ?? [];
         const canViewArchive = Boolean(
@@ -87,17 +92,25 @@ export function ProjectHistoryPanel({
             <summary>
               <span>
                 <strong>Deneme {mark.attemptNumber}</strong>
-                <small>{date(mark.created_at)}{mark.effective ? ' · Geçerli not' : ''}</small>
+                <small>{date(mark.created_at)}{mark.effective && !pending ? ' · Geçerli not' : ''}</small>
               </span>
-              <span className={mark.outcome === 'passed' ? 'passed' : 'revision'}>
-                {mark.outcome === 'passed' ? <Check /> : <X />}
-                <b>{evaluationLabel(mark.outcome, mark.details)}</b>
-                <strong>{score(mark)}/100</strong>
+              <span className={pending ? 'waiting' : mark.outcome === 'passed' ? 'passed' : 'revision'}>
+                {pending ? <Clock3 /> : mark.outcome === 'passed' ? <Check /> : <X />}
+                <b>{pending ? 'Değerlendirme bekleniyor' : evaluationLabel(mark.outcome, mark.details)}</b>
+                {pending && showPendingAutomatedScore && mark.score !== null ? (
+                  <strong>Otomatik {mark.score}/100</strong>
+                ) : !pending && score(mark) !== null ? (
+                  <strong>{score(mark)}/100</strong>
+                ) : null}
               </span>
               <ChevronDown aria-hidden="true" />
             </summary>
             <div className="embedded-attempt-body">
-              <p>{mark.summary}</p>
+              <p>
+                {pending && !showPendingAutomatedScore
+                  ? 'Otomatik test tamamlandı. Nihai sonuç için akran değerlendirmesi bekleniyor.'
+                  : mark.summary}
+              </p>
               {mark.moderationAction ? (
                 <p className="embedded-moderation">
                   <strong>{mark.moderationAction === 'cheating' ? 'CHEATING · −53' : 'GEÇERSİZ · 0'}</strong>

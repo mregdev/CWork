@@ -97,14 +97,16 @@ export async function profileMarks(
 ): Promise<Mark[]> {
   const statement = getDb()
     .prepare(`SELECT id, scope, item_id, exercise_id, COALESCE(display_score, score) AS score, outcome, summary, reviewer, created_at, details_json,
+    (SELECT q.status FROM evaluation_requests q WHERE q.evaluation_id=evaluations.id) AS evaluation_status,
     EXISTS(SELECT 1 FROM evaluation_archives a WHERE a.evaluation_id = evaluations.id) AS hasArchive
     FROM evaluations WHERE user_id = ? ${scope ? 'AND scope = ? AND item_id = ?' : ''}
     ORDER BY created_at DESC, id DESC`);
   const result = await (
     scope ? statement.bind(userId, scope, projectId) : statement.bind(userId)
   ).all<
-    Omit<Mark, 'title' | 'details' | 'peerScore' | 'combinedScore'> & {
+    Omit<Mark, 'title' | 'details' | 'peerScore' | 'combinedScore' | 'evaluationStatus' | 'evaluationPending'> & {
       details_json: string | null;
+      evaluation_status: Mark['evaluationStatus'];
     }
   >();
   const [decisions, effectiveGrades] = await Promise.all([
@@ -133,7 +135,7 @@ export async function profileMarks(
     totals.set(key, (totals.get(key) ?? 0) + 1);
   }
   const seen = new Map<string, number>();
-  return result.results.map(({ details_json, ...mark }) => {
+  return result.results.map(({ details_json, evaluation_status, ...mark }) => {
     const candidate = parseSaved<unknown>(details_json, null);
     const info = projectInfo(mark.scope, mark.item_id);
     const details = isRunnerResult(candidate, mark.item_id) ? candidate : null;
@@ -156,8 +158,26 @@ export async function profileMarks(
       moderationReason: action?.reason ?? null,
       attemptNumber: (totals.get(key) ?? 1) - position,
       effective: effectiveIds.has(mark.id),
+      evaluationStatus: evaluation_status,
+      evaluationPending: Boolean(
+        !action && mark.scope === 'piscine' &&
+        ((evaluation_status === 'open' || evaluation_status === 'claimed') ||
+          (details_json !== null && mark.outcome === 'passed' && !decision))
+      ),
     };
   });
+}
+
+export function redactPendingEvaluationScores(
+  marks: Mark[],
+  allowAutomatedScore: boolean,
+): Mark[] {
+  if (allowAutomatedScore) return marks;
+  return marks.map((mark) =>
+    mark.evaluationPending
+      ? { ...mark, score: null, peerScore: null, combinedScore: null }
+      : mark,
+  );
 }
 type ReviewRow = Omit<PeerReview, 'rubric' | 'answers' | 'feedback'> & {
   rubric_json: string;

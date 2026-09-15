@@ -1,4 +1,4 @@
-import { findProfile, profileMarks, assignedReviews, evaluationHistory } from '@/lib/server/profiles';
+import { findProfile, profileMarks, assignedReviews, evaluationHistory, redactPendingEvaluationScores } from '@/lib/server/profiles';
 import { profileApi } from '@/lib/server/profile-api';
 import { userEnrollments } from '@/lib/server/enrollments';
 import { userExperience } from '@/lib/server/experience';
@@ -17,6 +17,8 @@ export async function GET(request: Request, context: { params: Promise<{ usernam
       user.id === profile.id ? evaluationHistory(user.id) : Promise.resolve([]),
       user.id === profile.id ? visibleEvaluationRequests(user.id) : Promise.resolve([]),
     ]);
-    return { viewerId: user.id, profile, marks, enrollments, logtime, presence, experience, assignments, reviewHistory, evaluationRequests };
+    return { viewerId: user.id, profile,
+      marks: redactPendingEvaluationScores(marks, user.role === 'owner'),
+      enrollments, logtime, presence, experience, assignments, reviewHistory, evaluationRequests };
   });
 }

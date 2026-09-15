@@ -30,7 +30,7 @@ export type Mark = {
   scope: Scope;
   item_id: string;
   exercise_id: string | null;
-  score: number;
+  score: number | null;
   outcome: 'passed' | 'revision';
   summary: string;
   reviewer: string;
@@ -45,6 +45,8 @@ export type Mark = {
   hasArchive: boolean;
   attemptNumber: number;
   effective: boolean;
+  evaluationStatus: 'open' | 'claimed' | 'completed' | 'cancelled' | null;
+  evaluationPending: boolean;
 };
 export type PeerReview = {
   id: string;
@@ -131,6 +133,7 @@ export type ProjectData = {
   projectId: string;
   marks: Mark[];
   reviews: PeerReview[];
+  evaluationRequests: EvaluationRequestSummary[];
   peers: PublicProfile[];
   enrollment: Enrollment | null;
 };

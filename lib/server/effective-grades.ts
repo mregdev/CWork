@@ -1,4 +1,5 @@
 import { getDb } from './db';
+import { isRunnerResult } from '../evaluation-feedback';
 
 export type EffectiveProjectGrade = {
   evaluationId: string;
@@ -38,6 +39,19 @@ function finalizedOutcome(row: GradeRow): 'passed' | 'revision' {
   return row.decision_outcome ?? row.outcome;
 }
 
+function awaitingPeerDecision(row: GradeRow) {
+  if (
+    row.scope !== 'piscine' || row.outcome !== 'passed' ||
+    row.decision_outcome !== null || row.moderation_action ||
+    row.details_json === null
+  ) return false;
+  try {
+    return isRunnerResult(JSON.parse(row.details_json), row.item_id);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolve the grade that counts for every project.
  *
@@ -74,10 +88,15 @@ export async function effectiveProjectGrades(
 
   const grades: EffectiveProjectGrade[] = [];
   for (const rows of groups.values()) {
-    const latest = rows.reduce((candidate, row) =>
+    // A successful automated Piscine test is provisional until a peer decision
+    // exists. It must not become a grade, XP source, or overwrite an older
+    // successful retry while the evaluation is still waiting.
+    const finalizedRows = rows.filter((row) => !awaitingPeerDecision(row));
+    if (!finalizedRows.length) continue;
+    const latest = finalizedRows.reduce((candidate, row) =>
       newer(row, candidate) ? row : candidate,
     );
-    const adminRows = rows.filter(
+    const adminRows = finalizedRows.filter(
       (row) => row.moderation_action && row.moderation_created_at,
     );
     const latestAdmin = adminRows.length
@@ -92,7 +111,7 @@ export async function effectiveProjectGrades(
       : null;
     const adminCutoff = latestAdmin?.moderation_created_at ?? null;
 
-    const successful = rows.filter((row) => {
+    const successful = finalizedRows.filter((row) => {
       if (row.moderation_action) return false;
       return (
         finalizedOutcome(row) === 'passed' &&
