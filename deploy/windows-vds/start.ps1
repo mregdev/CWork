@@ -12,6 +12,12 @@ $logDirectory = Join-Path $root '.vds\logs'
 $node = (Get-Command node.exe -ErrorAction Stop).Source
 $existingState = Get-CWorkState
 
+function Write-CWorkStartupProgress {
+    param([Parameter(Mandatory = $true)][string]$Message)
+    if (-not $Quiet) { Write-Host $Message -ForegroundColor DarkCyan }
+}
+
+Write-CWorkStartupProgress 'WireGuard VPN denetleniyor...'
 $wireGuardService = Get-Service -Name 'WireGuardTunnel$CWork53' -ErrorAction SilentlyContinue
 if (-not $wireGuardService) { throw 'CWork53 WireGuard servisi bulunamadi. Kurulum.ps1 dosyasini yeniden calistirin.' }
 if ($wireGuardService.Status -ne 'Running') { Start-Service -Name 'WireGuardTunnel$CWork53' }
@@ -21,6 +27,7 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
     Start-Sleep -Seconds 1
 }
 if (-not $vpnReady) { throw 'WireGuard VPN adresi hazir olmadi. WireGuard servis gunlugunu kontrol edin.' }
+Write-CWorkStartupProgress 'WireGuard VPN hazir.'
 
 if ($existingState) {
     $allAlive = $true
@@ -54,6 +61,7 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $started = @()
 
 try {
+    Write-CWorkStartupProgress 'Guvenli test motoru baslatiliyor...'
     $runner = Start-Process -FilePath $node -ArgumentList @((Join-Path $root 'tools\evaluator-server.mjs')) `
         -WorkingDirectory $root -RedirectStandardOutput (Join-Path $logDirectory "runner-$stamp.out.log") `
         -RedirectStandardError (Join-Path $logDirectory "runner-$stamp.err.log") -WindowStyle Hidden -PassThru
@@ -65,12 +73,14 @@ try {
         '--ip', '127.0.0.1', '--port', '3000', '--persist-to', (Join-Path $root '.wrangler\state'),
         '--var', "CWORK_SETUP_TOKEN:$token"
     )
+    Write-CWorkStartupProgress 'Web uygulamasi baslatiliyor...'
     $web = Start-Process -FilePath $node -ArgumentList $webArguments -WorkingDirectory $root `
         -RedirectStandardOutput (Join-Path $logDirectory "web-$stamp.out.log") `
         -RedirectStandardError (Join-Path $logDirectory "web-$stamp.err.log") -WindowStyle Hidden -PassThru
     $started += [pscustomobject]@{ name = 'web'; pid = $web.Id; startedAt = $web.StartTime.ToUniversalTime().ToString('o') }
 
     $caddy = Join-Path $root '.vds\bin\caddy.exe'
+    Write-CWorkStartupProgress 'VPN web gecidi baslatiliyor...'
     $proxy = Start-Process -FilePath $caddy -ArgumentList @('run', '--config', (Join-Path $root '.vds\Caddyfile'), '--adapter', 'caddyfile') `
         -WorkingDirectory $root -RedirectStandardOutput (Join-Path $logDirectory "caddy-$stamp.out.log") `
         -RedirectStandardError (Join-Path $logDirectory "caddy-$stamp.err.log") -WindowStyle Hidden -PassThru
@@ -81,10 +91,21 @@ try {
 
     $webReady = $false
     $runnerReady = $false
+    Write-CWorkStartupProgress 'Web ve test motoru saglik denetimi yapiliyor...'
     for ($attempt = 0; $attempt -lt 45; $attempt++) {
+        foreach ($entry in $started) {
+            if (-not (Test-CWorkProcessIdentity -Entry $entry)) {
+                throw "$($entry.name) islemi baslatildiktan sonra kapandi. .vds\logs klasorundeki en yeni $($entry.name) hata gunlugunu kontrol edin."
+            }
+        }
         if (-not $webReady) { $webReady = Test-CWorkHttp -Uri 'http://127.0.0.1:3000/login' -TimeoutSec 2 }
         if (-not $runnerReady) { $runnerReady = Test-CWorkHttp -Uri 'http://127.0.0.1:43142/health' -TimeoutSec 3 }
         if ($webReady -and $runnerReady) { break }
+        if (-not $Quiet -and $attempt % 5 -eq 0) {
+            $webState = if ($webReady) { 'hazir' } else { 'bekleniyor' }
+            $runnerState = if ($runnerReady) { 'hazir' } else { 'bekleniyor' }
+            Write-Host "Baslatma suruyor · Web: $webState · Test: $runnerState" -ForegroundColor Yellow
+        }
         Start-Sleep -Seconds 1
     }
     if (-not $webReady) { throw 'Web uygulamasi zamaninda acilmadi. .vds\logs klasorunu kontrol edin.' }
