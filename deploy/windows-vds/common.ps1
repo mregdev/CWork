@@ -121,6 +121,47 @@ function Get-CWorkWgExe {
     return $path
 }
 
+function Invoke-CWorkWg {
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet('genkey', 'genpsk', 'pubkey')][string]$Command,
+        [string]$InputText
+    )
+
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = Get-CWorkWgExe
+    $startInfo.Arguments = $Command
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.RedirectStandardInput = $PSBoundParameters.ContainsKey('InputText')
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    try {
+        if (-not $process.Start()) { throw 'WireGuard komut araci baslatilamadi.' }
+        if ($startInfo.RedirectStandardInput) {
+            # Write() deliberately avoids PowerShell's CRLF pipeline conversion.
+            $process.StandardInput.Write($InputText.Trim())
+            $process.StandardInput.Close()
+        }
+        $output = $process.StandardOutput.ReadToEnd().Trim()
+        $errorOutput = $process.StandardError.ReadToEnd().Trim()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            if ($errorOutput) { throw "WireGuard anahtar komutu basarisiz: $errorOutput" }
+            throw "WireGuard anahtar komutu basarisiz (kod $($process.ExitCode))."
+        }
+        try { $decodedKey = [Convert]::FromBase64String($output) }
+        catch { throw 'WireGuard gecersiz anahtar bicimi dondurdu.' }
+        if ($decodedKey.Length -ne 32) { throw 'WireGuard gecersiz anahtar uzunlugu dondurdu.' }
+        return $output
+    }
+    finally {
+        $process.Dispose()
+    }
+}
+
 function Get-CWorkWireGuardSettings {
     $path = Join-Path (Get-CWorkRoot) '.vds\wireguard\server.json'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'WireGuard sunucu ayarlari bulunamadi.' }

@@ -15,10 +15,9 @@ $used = @($settings.peers) | ForEach-Object { [int](($_.address -split '\.')[3])
 $lastOctet = 2..254 | Where-Object { $used -notcontains $_ } | Select-Object -First 1
 if (-not $lastOctet) { throw 'VPN adres havuzu dolu.' }
 $clientAddress = "10.53.0.$lastOctet"
-$wg = Get-CWorkWgExe
-$clientPrivate = (& $wg genkey).Trim()
-$clientPublic = ($clientPrivate | & $wg pubkey).Trim()
-$preshared = (& $wg genpsk).Trim()
+$clientPrivate = Invoke-CWorkWg -Command 'genkey'
+$clientPublic = Invoke-CWorkWg -Command 'pubkey' -InputText $clientPrivate
+$preshared = Invoke-CWorkWg -Command 'genpsk'
 if (-not $clientPrivate -or -not $clientPublic -or -not $preshared) { throw 'WireGuard anahtarlari olusturulamadi.' }
 
 $peer = [pscustomobject]@{ name = $Name; address = $clientAddress; publicKey = $clientPublic; presharedKey = $preshared; createdAt = (Get-Date).ToUniversalTime().ToString('o') }

@@ -345,9 +345,8 @@ try {
         $vpnSettings.publicIp = $PublicIp
         $vpnSettings.listenPort = $WireGuardPort
     } else {
-        $wg = Get-CWorkWgExe
-        $serverPrivate = (& $wg genkey).Trim()
-        $serverPublic = ($serverPrivate | & $wg pubkey).Trim()
+        $serverPrivate = Invoke-CWorkWg -Command 'genkey'
+        $serverPublic = Invoke-CWorkWg -Command 'pubkey' -InputText $serverPrivate
         if (-not $serverPrivate -or -not $serverPublic) { throw 'WireGuard sunucu anahtari olusturulamadi.' }
         $vpnSettings = [pscustomobject]@{
             publicIp = $PublicIp
