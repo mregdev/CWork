@@ -43,7 +43,7 @@ const shellHints: Record<string, [string, string]> = {
   'shell00/ex01': ['Dosya ve dizin izinlerini ayrı ayrı kontrol et.', 'Dizin 700, dosya 640; umask varsayımlarına güvenme.'],
   'shell00/ex02': ['Sabit ve sembolik bağlantıları karşılaştır.', 'Sabit bağlantıda inode aynı; sembolik bağlantı hedefi göreli olmalı.'],
   'shell00/ex03': ['Gizli girdileri ve dizin işaretlerini kontrol et.', 'Birinci seviye, LC_ALL=C sırası, her isim ayrı satır.'],
-  'shell00/ex04': ['Az commitli bir depoyu da düşün.', 'Tam hash; yeni eskiden önce; en fazla beş satır.'],
+  'shell00/ex04': ['Tek bir Git komutu yeterli.', 'Son beş commitin tam hash’ini isteyen komutu yaz; ek işlem yapma.'],
   'shell00/ex05': ['Dosya türünü ve isim desenini birlikte kontrol et.', 'Dizinleri ve bağlantıları alma; boşluklu isimleri dene.'],
   'shell01/ex00': ['Uzantıyı dosya adının geri kalanından ayır.', 'Yalnızca son .sh kalkar; aynı isimli sonuçlar silinmez.'],
   'shell01/ex01': ['Başlangıç dizinini sayıp saymadığını kontrol et.', 'Nokta sayılır; sembolik bağlantılar sayılmaz ve izlenmez.'],

@@ -12,6 +12,8 @@ const piscineTopics: Record<string, string[]> = {
   c05: ['İteratif ve özyinelemeli çözümler doğru.', 'Taban durumları tanımlanmış.', 'Asallık ve karekök uç durumları kontrol edilmiş.', 'Sonlanma ve maliyet açıklanabiliyor.'],
   c06: ['Argümanlar doğru sırayla okunuyor.', 'Çıktı biçimi subject ile uyumlu.', 'Argümansız ve boş argümanlı çağrılar denenmiş.', 'Sıralama ve karşılaştırma açıklanabiliyor.'],
   c07: ['Ayırılan alanın boyutu doğru.', 'Tahsis başarısızlığı ele alınmış.', 'Boş aralık ve dizgiler kontrol edilmiş.', 'Belleğin sahipliği ve serbest bırakılması açıklanabiliyor.'],
+  c08: ['Header sembolleri ve makrolar subject ile uyumlu.', 'Yapı alanları ve sonlandırıcı kayıt doğru.', 'String kopyaları bağımsız bellek alanında tutuluyor.', 'Tahsis hatalarında ayrılmış bellek güvenle serbest bırakılıyor.', 'ft_show_tab çıktısı satır ve sayı biçimine tam uyuyor.'],
+  c09: ['libft_creator.sh yalnızca beklenen kaynaklardan geçerli libft.a üretiyor.', 'Kütüphanedeki fonksiyonlar farklı girdilerde doğru çalışıyor.', 'Makefile hedefleri bağımlılıkları ve gereksiz derlemeyi doğru yönetiyor.', 'clean, fclean ve re kuralları doğru çıktı bırakıyor.', 'ft_split ayırıcı kümesini, boş alanları ve sonlandırıcı null elemanı doğru işliyor.'],
 };
 const projectTopics: Record<string, string[]> = {
   libft: ['Standart işlevlerin dönüş ve yan etki davranışları doğru.', 'Bellek tahsisi, kopyalama ve serbest bırakma kontrol edilmiş.'],

@@ -1,10 +1,22 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runSandbox, windowsPathToWsl } from './sandbox.mjs';
 
 const fn = (id, title, file, harness, allowed = [], expected = '') => ({ id, title, file, harness, allowed, expected: Buffer.from(expected) });
 const program = (id, title, file, cases, allowed = ['write']) => ({ id, title, file, cases, allowed, program: true });
+const header = (id, title, file, harness, cases = [{ args: [], expected: '', name: 'header davranisi' }]) => ({ id, title, file, harness, cases, allowed: [], header: true });
 const fail = '#define FAIL(s) do { (void)write(2, s, sizeof(s) - 1); return (1); } while (0)\n';
+const stockHeader = `#ifndef FT_STOCK_STR_H\n# define FT_STOCK_STR_H\ntypedef struct s_stock_str\n{\n\tint size;\n\tchar *str;\n\tchar *copy;\n} t_stock_str;\n#endif\n`;
+const libftFiles = ['libft_creator.sh', 'ft_putchar.c', 'ft_swap.c', 'ft_putstr.c', 'ft_strlen.c', 'ft_strcmp.c'];
+const libftSources = Object.freeze({
+  'ft_putchar.c': '#include <unistd.h>\nvoid ft_putchar(char c){(void)write(1,&c,1);}\n',
+  'ft_swap.c': 'void ft_swap(int*a,int*b){int t=*a;*a=*b;*b=t;}\n',
+  'ft_putstr.c': '#include <unistd.h>\nvoid ft_putstr(char*s){while(*s)(void)write(1,s++,1);}\n',
+  'ft_strlen.c': 'int ft_strlen(char*s){int n=0;while(s[n])n++;return n;}\n',
+  'ft_strcmp.c': 'int ft_strcmp(char*a,char*b){unsigned char*x=(unsigned char*)a,*y=(unsigned char*)b;while(*x&&*x==*y){x++;y++;}return *x-*y;}\n',
+});
+const libftHeader = '#ifndef FT_H\n# define FT_H\nvoid ft_putchar(char c);\nvoid ft_swap(int *a, int *b);\nvoid ft_putstr(char *str);\nint ft_strlen(char *str);\nint ft_strcmp(char *s1, char *s2);\n#endif\n';
+const libftHarness = `#include <unistd.h>\n${fail}void ft_putchar(char);void ft_swap(int*,int*);void ft_putstr(char*);int ft_strlen(char*);int ft_strcmp(char*,char*);static int sign(int n){return(n>0)-(n<0);}int main(void){int a=-7,b=42;char hi[]={(char)200,0},lo[]={(char)100,0};ft_swap(&a,&b);if(a!=42||b!=-7)FAIL("ft_swap farkli int degerlerini takas edemedi");if(ft_strlen("")!=0||ft_strlen("C09 library")!=11||ft_strlen("abcdefghijklmnopqrstuvwxyz")!=26)FAIL("ft_strlen farkli uzunluklarda hatali");if(sign(ft_strcmp("same","same"))!=0||sign(ft_strcmp("abc","abd"))>=0||sign(ft_strcmp("abd","abc"))<=0||sign(ft_strcmp(hi,lo))<=0)FAIL("ft_strcmp sonuc isareti veya unsigned byte karsilastirmasi hatali");ft_putchar('A');ft_putchar('|');ft_putstr("");ft_putstr("library 53");return 0;}`;
 
 export const cTests = {
   c01: [
@@ -77,6 +89,31 @@ export const cTests = {
     fn('ex02', 'ft_ultimate_range', 'ft_ultimate_range.c', `#include <stdlib.h>\n#include <unistd.h>\n${fail}int ft_ultimate_range(int**,int,int);int main(void){int min=-20,max,i,*r;while(min<=20){max=-20;while(max<=20){r=(int*)1;int n=ft_ultimate_range(&r,min,max);if(min>=max){if(n!=0||r!=0)FAIL("bos aralikta sonuc 0 ve pointer NULL olmali");}else{if(n!=max-min||!r)FAIL("donus uzunlugu veya allocation");i=0;while(i<n){if(r[i]!=min+i)FAIL("min dahil max haric aralik");i++;}free(r);}max++;}min++;}return 0;}`, ['malloc']),
     fn('ex03', 'ft_strjoin', 'ft_strjoin.c', `#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\n${fail}char*ft_strjoin(int,char**,char*);static int check(int n,char**s,char*sep,char*e){char*r=ft_strjoin(n,s,sep);if(!r||strcmp(r,e)){free(r);return 1;}free(r);return 0;}int main(void){char*a[]={"one","","three"};char*b[]={"","",""};char*c[]={"a","b","c","d","e"};if(check(3,a,"--","one----three")||check(1,a,"sep","one")||check(3,b,",",",,")||check(5,c,"","abcde")||check(5,c," / ","a / b / c / d / e")||check(0,a,",",""))FAIL("boyut, ayirici veya bos eleman kurali");return 0;}`, ['malloc']),
   ],
+  c08: [
+    header('ex00', 'ft.h', 'ft.h', `#include <string.h>\n#include <unistd.h>\n#include "ft.h"\n${fail}void ft_putchar(char c){(void)c;}void ft_swap(int*a,int*b){int t=*a;*a=*b;*b=t;}void ft_putstr(char*s){(void)s;}int ft_strlen(char*s){return (int)strlen(s);}int ft_strcmp(char*a,char*b){return strcmp(a,b);}int main(void){int a=21,b=42;void(*p0)(char)=ft_putchar;void(*p1)(int*,int*)=ft_swap;void(*p2)(char*)=ft_putstr;int(*p3)(char*)=ft_strlen;int(*p4)(char*,char*)=ft_strcmp;p0('x');p1(&a,&b);p2("53");if(a!=42||b!=21||p3("C08")!=3||p4("a","b")>=0)FAIL("prototipler beklenen imzalarla kullanilamiyor");return 0;}`),
+    header('ex01', 'ft_boolean.h', 'ft_boolean.h', `#include "ft_boolean.h"\nstatic void ft_putstr(char*str){while(*str)write(1,str++,1);}\nstatic t_bool ft_is_even(int nbr){return EVEN(nbr);}\nint main(int argc,char**argv){int n=1;(void)argv;if(TRUE!=1||FALSE!=0||SUCCESS!=0)return 2;if(!ft_is_even(-4)||ft_is_even(3)||!EVEN(1 + 1)||EVEN(n + 2))return 3;ft_putstr(EVEN(argc - 1)?EVEN_MSG:ODD_MSG);return SUCCESS;}`, [
+      { args: [], expected: 'I have an even number of arguments.\n', name: 'sifir kullanici argumani ve makro sabitleri' },
+      { args: ['one'], expected: 'I have an odd number of arguments.\n', name: 'bir kullanici argumani' },
+      { args: ['one', 'two'], expected: 'I have an even number of arguments.\n', name: 'iki kullanici argumani' },
+      { args: ['one', 'two', 'three'], expected: 'I have an odd number of arguments.\n', name: 'uc kullanici argumani' },
+    ]),
+    header('ex02', 'ft_abs.h', 'ft_abs.h', `#include <unistd.h>\n#include "ft_abs.h"\n${fail}int main(void){int n=-9;if(ABS(-42)!=42||ABS(0)!=0||ABS(73)!=73||ABS(-3 - 4)!=7||ABS(3 - 7)!=4||ABS(n)!=9)FAIL("ABS isaret veya ifade onceligi hatali");return 0;}`),
+    header('ex03', 'ft_point.h', 'ft_point.h', `#include <unistd.h>\n#include "ft_point.h"\n${fail}int main(void){t_point point;struct s_point second;point.x=42;point.y=21;second.x=-7;second.y=9;if(point.x!=42||point.y!=21||second.x!=-7||second.y!=9||sizeof(t_point)!=sizeof(int)*2)FAIL("s_point alanlari veya t_point typedef hatali");return 0;}`),
+    {
+      ...fn('ex04', 'ft_strs_to_tab', 'ft_strs_to_tab.c', `#include <stddef.h>\n#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\n#include "ft_stock_str.h"\n${fail}struct s_stock_str*ft_strs_to_tab(int,char**);static int calls;static int live;static int fail_at;void*__real_malloc(size_t);void __real_free(void*);void*__wrap_malloc(size_t n){void*p;calls++;if(fail_at==calls)return 0;p=__real_malloc(n);if(p)live++;return p;}void __wrap_free(void*p){if(p){live--;__real_free(p);}}static void reset(int failure){calls=0;live=0;fail_at=failure;}static void release(t_stock_str*t,int n){int i=0;while(i<n)free(t[i++].copy);free(t);}int main(void){char a[]="",b[]="a",c[]="hello 53",d[]="line1\\tline2";char*av[]={a,b,c,d};int i,successful_calls;reset(0);t_stock_str*t=ft_strs_to_tab(4,av);if(!t)FAIL("gecerli girdi NULL dondurdu");i=0;while(i<4){if(t[i].str!=av[i]||t[i].size!=(int)strlen(av[i])||!t[i].copy||t[i].copy==av[i]||strcmp(t[i].copy,av[i]))FAIL("boyut, kaynak adresi veya bagimsiz kopya hatali");if(t[i].size){char original=av[i][0];t[i].copy[0]^=1;if(av[i][0]!=original)FAIL("copy kaynakla ayni bellegi kullaniyor");}i++;}if(t[4].str!=0)FAIL("sonlandirici kaydin str alani NULL degil");successful_calls=calls;release(t,4);if(live!=0)FAIL("basarili sonuc serbest birakilamiyor");i=1;while(i<=successful_calls){reset(i);t=ft_strs_to_tab(4,av);if(t!=0)FAIL("malloc hatasinda NULL donmedi");if(live!=0)FAIL("malloc hatasinda onceki alanlar serbest birakilmadi");i++;}reset(0);t=ft_strs_to_tab(0,av);if(!t||t[0].str!=0)FAIL("ac sifir icin sonlandirici dizi uretilmedi");release(t,0);if(live!=0)FAIL("bos sonuc serbest birakilamiyor");return 0;}`, ['malloc', 'free']),
+      supportFiles: { 'ft_stock_str.h': stockHeader },
+      linkFlags: ['-Wl,--wrap=malloc', '-Wl,--wrap=free'],
+    },
+    {
+      ...fn('ex05', 'ft_show_tab', 'ft_show_tab.c', `#include "ft_stock_str.h"\nvoid ft_show_tab(struct s_stock_str*);int main(void){t_stock_str tab[]={{0,"",""},{5,"hello","HELLO"},{10,"0123456789","abcdefghij"},{42,"forty-two","copy-value"},{0,0,0}};ft_show_tab(tab);return 0;}`, ['write'], '\n0\n\nhello\n5\nHELLO\n0123456789\n10\nabcdefghij\nforty-two\n42\ncopy-value\n'),
+      supportFiles: { 'ft_stock_str.h': stockHeader },
+    },
+  ],
+  c09: [
+    { id: 'ex00', title: 'libft', file: 'libft_creator.sh', files: libftFiles, allowed: ['write'], kind: 'libft-script' },
+    { id: 'ex01', title: 'Makefile', file: 'Makefile', allowed: [], kind: 'makefile' },
+    fn('ex02', 'ft_split', 'ft_split.c', `#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\n${fail}char**ft_split(char*,char*);static int check(char*input,char*charset,char**expected,int count){char before[640];char**out;int i=0,j;if(strlen(input)>=sizeof(before))return 1;strcpy(before,input);out=ft_split(input,charset);if(!out)return 1;while(i<count){if(!out[i]||strcmp(out[i],expected[i])||!out[i][0])return 1;i++;}if(out[count]!=0||strcmp(input,before))return 1;i=0;while(i<count){if(out[i][0]){out[i][0]^=1;if(strcmp(input,before))return 1;j=0;while(j<count){if(j!=i&&strcmp(out[j],expected[j]))return 1;j++;}out[i][0]^=1;}i++;}i=0;while(i<count)free(out[i++]);free(out);return strcmp(input,before)!=0;}int main(void){char a[]="",b[]=",,,",c[]="hello",d[]="  one,,two;three ",e[]="a--b---c",f[]="::alpha\\tbeta::gamma",g[]="same,same",large[513];char*none[]={0};char*one[]={"hello",0};char*three[]={"one","two","three",0};char*dashes[]={"a","b","c",0};char*mixed[]={"alpha","beta","gamma",0};char*twice[]={"same","same",0};char*literal[]={"read","only",0};int i=0;while(i<128){large[i*4]='|';large[i*4+1]='x';large[i*4+2]=(char)('a'+i%26);large[i*4+3]=';';i++;}large[512]=0;if(check(a,",",none,0)||check(b,",",none,0)||check(c,"",one,1)||check(d," ,;",three,3)||check(e,"-",dashes,3)||check(f,":\\t",mixed,3)||check(g,",",twice,2)||check((char*)"read::only",":",literal,2))FAIL("ayirici kumesi, salt okunur girdi, bagimsiz kelimeler veya kelime sirasi hatali");char**out=ft_split(large,"|;");if(!out)FAIL("uzun girdide allocation basarisiz");i=0;while(i<128){char expected[3]={'x',(char)('a'+i%26),0};if(!out[i]||strcmp(out[i],expected))FAIL("uzun girdide kelime sinirlari hatali");free(out[i]);i++;}if(out[128]!=0)FAIL("sonlandirici NULL elemani eksik");free(out);return 0;}`, ['malloc']),
+  ],
 };
 
 function clean(value, directory) {
@@ -109,12 +146,241 @@ async function execute(exercise, directory, args = []) {
   return { stdout: run.stdout };
 }
 
+async function exists(path) {
+  try { await lstat(path); return true; }
+  catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function listFiles(directory, prefix = '') {
+  const files = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isSymbolicLink()) files.push(`${relative} (symlink)`);
+    else if (entry.isDirectory()) files.push(...await listFiles(join(directory, entry.name), relative));
+    else files.push(relative);
+  }
+  return files.sort((left, right) => left < right ? -1 : left > right ? 1 : 0);
+}
+
+async function verifyExactFiles(exercise, directory, start, expected, phase) {
+  const actual = await listFiles(directory);
+  const wanted = [...expected].sort((left, right) => left < right ? -1 : left > right ? 1 : 0);
+  const extra = actual.filter((name) => !wanted.includes(name));
+  const missing = wanted.filter((name) => !actual.includes(name));
+  if (extra.length || missing.length) {
+    const details = [extra.length ? `fazla: ${extra.join(', ')}` : '', missing.length ? `eksik: ${missing.join(', ')}` : ''].filter(Boolean).join('; ');
+    return result(exercise, start, false, 'rules', `${phase} sonrasında dosya düzeni hatalı (${details}).`);
+  }
+  return null;
+}
+
+async function verifyMakeInputs(exercise, directory, start, source) {
+  const fixtures = new Map([
+    ['Makefile', source],
+    ['includes/ft.h', Buffer.from(libftHeader)],
+    ...Object.entries(libftSources).map(([name, contents]) => [`srcs/${name}`, Buffer.from(contents)]),
+    ['srcs/do_not_compile.c', Buffer.from('void cwork_do_not_compile(void){}\n')],
+  ]);
+  for (const [name, expected] of fixtures) {
+    try {
+      if (!(await readFile(join(directory, ...name.split('/')))).equals(expected))
+        return result(exercise, start, false, 'rules', `Makefile test girdisini değiştirdi: ${name}`);
+    } catch {
+      return result(exercise, start, false, 'rules', `Makefile test girdisini sildi veya erişilemez yaptı: ${name}`);
+    }
+  }
+  return null;
+}
+
+async function inspectLibft(exercise, directory, start) {
+  const libraryPath = join(directory, 'libft.a');
+  if (!await exists(libraryPath) || !(await lstat(libraryPath)).isFile())
+    return result(exercise, start, false, 'output', 'libft.a oluşturulmadı.');
+  const members = await runSandbox(directory, ['/usr/bin/ar', 't', '/input/libft.a']);
+  if (members.code !== 0)
+    return result(exercise, start, false, 'output', clean(members.stderr, directory) || 'libft.a geçerli bir statik kütüphane değil.');
+  const expectedMembers = Object.keys(libftSources).map((name) => name.replace(/\.c$/u, '.o')).sort();
+  const actualMembers = members.stdout.toString('utf8').split(/\r?\n/u).map((name) => name.trim()).filter(Boolean).sort();
+  if (actualMembers.length !== expectedMembers.length || actualMembers.some((name, index) => name !== expectedMembers[index]))
+    return result(exercise, start, false, 'output', `libft.a yalnızca beklenen beş object dosyasını içermeli. Alınan: ${actualMembers.join(', ') || 'boş'}`);
+  const symbols = await runSandbox(directory, ['/usr/bin/nm', '-u', '/input/libft.a']);
+  const unknown = symbols.stdout.toString('utf8').split(/\r?\n/u).map((line) => line.trim())
+    .filter((line) => line && !line.endsWith(':'))
+    .map((line) => line.split(/\s+/u).at(-1))
+    .filter((name) => name && !['write', '_GLOBAL_OFFSET_TABLE_'].includes(name));
+  if (symbols.code !== 0 || unknown.length)
+    return result(exercise, start, false, 'rules', unknown.length ? `İzin verilmeyen çağrı: ${[...new Set(unknown)].join(', ')}` : 'Kütüphane sembolleri doğrulanamadı.');
+  const harnessPath = join(directory, 'cwork_harness.c');
+  const programPath = join(directory, 'program');
+  await writeFile(harnessPath, libftHarness);
+  try {
+    const linked = await runSandbox(directory, ['/usr/bin/gcc', '-std=c17', '-Wall', '-Wextra', '-Werror', '/input/cwork_harness.c', '/input/libft.a', '-o', '/input/program'], { writable: true, seconds: 8, memory: 512 });
+    if (linked.code !== 0)
+      return result(exercise, start, false, 'link', clean(linked.stderr, directory) || 'libft.a test programına bağlanamadı.');
+    const run = await execute(exercise, directory);
+    if (run.error) return result(exercise, start, false, run.stage, run.error);
+    const expected = Buffer.from('A|library 53');
+    if (!run.stdout.equals(expected))
+      return result(exercise, start, false, 'output', `Kütüphane fonksiyon çıktısı hatalı. Beklenen: ${JSON.stringify(expected.toString())}, alınan: ${JSON.stringify(run.stdout.toString('utf8').slice(0, 300))}`);
+    return null;
+  } finally {
+    await Promise.all([rm(harnessPath, { force: true }), rm(programPath, { force: true })]);
+  }
+}
+
+async function evaluateLibftScript(exercise, sources, directory, start) {
+  for (const name of libftFiles) {
+    const bytes = sources.get(name);
+    if (!Buffer.isBuffer(bytes)) return result(exercise, start, false, 'validation', `${name} teslimde bulunamadı.`);
+    if (bytes.includes(0)) return result(exercise, start, false, 'validation', `${name} dosyasında geçersiz ikili veri var.`);
+    await writeFile(join(directory, name), bytes);
+  }
+  for (const name of Object.keys(libftSources)) {
+    const checked = await runSandbox(directory, ['/bin/sh', '-c', `/usr/bin/gcc -std=c17 -Wall -Wextra -Werror -c /input/${name} -o /tmp/student.o && /usr/bin/nm -u /tmp/student.o`]);
+    if (checked.code !== 0) return result(exercise, start, false, 'compile', clean(checked.stderr, directory) || `${name} uyarısız derlenemedi.`);
+    const unknown = checked.stdout.toString('utf8').split(/\r?\n/u).map((line) => line.trim().split(/\s+/u).at(-1))
+      .filter((symbol) => symbol && !['write', '_GLOBAL_OFFSET_TABLE_'].includes(symbol));
+    if (unknown.length) return result(exercise, start, false, 'rules', `${name} içinde izin verilmeyen çağrı: ${[...new Set(unknown)].join(', ')}`);
+  }
+  const script = await runSandbox(directory, ['/bin/sh', '-c', 'cd /input && /bin/sh ./libft_creator.sh'], { writable: true, seconds: 12, memory: 512 });
+  if (script.timedOut || [124, 137].includes(script.code)) return result(exercise, start, false, 'runtime', 'libft_creator.sh süre sınırını aştı.');
+  if (script.outputLimited) return result(exercise, start, false, 'runtime', 'libft_creator.sh aşırı çıktı üretti.');
+  if (script.code !== 0) return result(exercise, start, false, 'runtime', clean(script.stderr, directory) || `libft_creator.sh ${script.code} koduyla kapandı.`);
+  for (const name of libftFiles) {
+    if (!(await readFile(join(directory, name))).equals(sources.get(name)))
+      return result(exercise, start, false, 'rules', `libft_creator.sh teslim dosyasını değiştirdi: ${name}`);
+  }
+  const entries = (await readdir(directory)).sort();
+  const expectedEntries = [...libftFiles, 'libft.a'].sort();
+  if (entries.length !== expectedEntries.length || entries.some((name, index) => name !== expectedEntries[index]))
+    return result(exercise, start, false, 'rules', `Script yalnızca libft.a bırakmalı. Beklenmeyen çıktı: ${entries.filter((name) => !expectedEntries.includes(name)).join(', ') || 'eksik dosya'}`);
+  const libraryFailure = await inspectLibft(exercise, directory, start);
+  return libraryFailure ?? result(exercise, start, true, 'complete');
+}
+
+async function runMake(exercise, directory, start, targets = []) {
+  const run = await runSandbox(directory, ['/usr/bin/make', '-C', '/input', '--no-print-directory', ...targets], { writable: true, seconds: 12, memory: 512 });
+  if (run.timedOut || [124, 137].includes(run.code)) return { failure: result(exercise, start, false, 'runtime', `make ${targets.join(' ')} süre sınırını aştı.`) };
+  if (run.outputLimited) return { failure: result(exercise, start, false, 'runtime', 'Makefile aşırı çıktı üretti.') };
+  if (run.code !== 0) return { failure: result(exercise, start, false, 'runtime', clean(run.stderr, directory) || `make ${targets.join(' ')} başarısız oldu.`) };
+  return { run };
+}
+
+async function evaluateMakefile(exercise, source, directory, start) {
+  if (!Buffer.isBuffer(source) || source.includes(0)) return result(exercise, start, false, 'validation', 'Makefile eksik veya ikili veri içeriyor.');
+  const sourceNames = Object.keys(libftSources);
+  const objectNames = sourceNames.map((file) => file.replace(/\.c$/u, '.o'));
+  const baseFiles = ['Makefile', 'includes/ft.h', 'srcs/do_not_compile.c', ...sourceNames.map((name) => `srcs/${name}`)];
+  await writeFile(join(directory, 'Makefile'), source);
+  await mkdir(join(directory, 'srcs'));
+  await mkdir(join(directory, 'includes'));
+  await writeFile(join(directory, 'includes', 'ft.h'), libftHeader);
+  for (const [name, contents] of Object.entries(libftSources)) await writeFile(join(directory, 'srcs', name), contents);
+  await writeFile(join(directory, 'srcs', 'do_not_compile.c'), 'void cwork_do_not_compile(void){}\n');
+
+  const first = await runMake(exercise, directory, start);
+  if (first.failure) return first.failure;
+  const firstOutput = Buffer.concat([first.run.stdout, first.run.stderr]).toString('utf8');
+  const commandLines = firstOutput.split(/\r?\n/u).filter((line) => /\bgcc\b/u.test(line));
+  if (!commandLines.length || commandLines.some((line) => {
+    const wall = line.indexOf('-Wall');
+    const extra = line.indexOf('-Wextra');
+    const error = line.indexOf('-Werror');
+    return wall < 0 || extra < wall || error < extra;
+  })) return result(exercise, start, false, 'rules', 'Derleme komutlarında gcc ile -Wall -Wextra -Werror seçenekleri bu sırada görünmeli.');
+  if (sourceNames.some((name) => !commandLines.some((line) => line.includes(name))))
+    return result(exercise, start, false, 'rules', 'Makefile her beklenen kaynağın gcc derleme komutunu göstermeli.');
+  if (!firstOutput.split(/\r?\n/u).some((line) => /(?:^|\s)(?:\/usr\/bin\/)?ar(?:\s|$)/u.test(line)))
+    return result(exercise, start, false, 'rules', 'Makefile kütüphane oluşturma komutunu da göstermeli.');
+  if (commandLines.some((line) => line.includes('do_not_compile.c')))
+    return result(exercise, start, false, 'rules', 'Makefile wildcard ile subject dışındaki kaynakları derliyor.');
+  const changedAfterBuild = await verifyMakeInputs(exercise, directory, start, source);
+  if (changedAfterBuild) return changedAfterBuild;
+  const initialArchiveFailure = await inspectLibft(exercise, directory, start);
+  if (initialArchiveFailure) return initialArchiveFailure;
+  for (const name of objectNames) {
+    if (!await exists(join(directory, 'srcs', name))) return result(exercise, start, false, 'output', `${name} srcs klasöründe oluşturulmadı.`);
+  }
+  if (await exists(join(directory, 'srcs', 'do_not_compile.o')))
+    return result(exercise, start, false, 'rules', 'Makefile beklenmeyen kaynak dosyasını derledi.');
+
+  const second = await runMake(exercise, directory, start);
+  if (second.failure) return second.failure;
+  if (/\b(?:gcc|cc|ar)\b/u.test(Buffer.concat([second.run.stdout, second.run.stderr]).toString('utf8')))
+    return result(exercise, start, false, 'rules', 'Değişiklik yokken make gereksiz yeniden derleme yaptı.');
+
+  const cleanRun = await runMake(exercise, directory, start, ['clean']);
+  if (cleanRun.failure) return cleanRun.failure;
+  if (!await exists(join(directory, 'libft.a'))) return result(exercise, start, false, 'output', 'clean kuralı libft.a dosyasını silmemeli.');
+  for (const name of objectNames) {
+    if (await exists(join(directory, 'srcs', name))) return result(exercise, start, false, 'output', `clean kuralı ${name} dosyasını silmedi.`);
+  }
+  const changedAfterClean = await verifyMakeInputs(exercise, directory, start, source);
+  if (changedAfterClean) return changedAfterClean;
+  const dirtyClean = await verifyExactFiles(exercise, directory, start, [...baseFiles, 'libft.a'], 'make clean');
+  if (dirtyClean) return dirtyClean;
+
+  const fcleanRun = await runMake(exercise, directory, start, ['fclean']);
+  if (fcleanRun.failure) return fcleanRun.failure;
+  if (await exists(join(directory, 'libft.a'))) return result(exercise, start, false, 'output', 'fclean kuralı libft.a dosyasını silmedi.');
+  const changedAfterFclean = await verifyMakeInputs(exercise, directory, start, source);
+  if (changedAfterFclean) return changedAfterFclean;
+  const dirtyFclean = await verifyExactFiles(exercise, directory, start, baseFiles, 'make fclean');
+  if (dirtyFclean) return dirtyFclean;
+  const allRun = await runMake(exercise, directory, start, ['all']);
+  if (allRun.failure) return allRun.failure;
+  if (await inspectLibft(exercise, directory, start)) return result(exercise, start, false, 'output', 'all kuralı geçerli libft.a üretmedi.');
+  const fcleanAgain = await runMake(exercise, directory, start, ['fclean']);
+  if (fcleanAgain.failure) return fcleanAgain.failure;
+  const namedRun = await runMake(exercise, directory, start, ['libft.a']);
+  if (namedRun.failure) return namedRun.failure;
+  if (await inspectLibft(exercise, directory, start)) return result(exercise, start, false, 'output', 'libft.a hedefi kütüphaneyi üretmedi.');
+  const finalClean = await runMake(exercise, directory, start, ['fclean']);
+  if (finalClean.failure) return finalClean.failure;
+  const reRun = await runMake(exercise, directory, start, ['re']);
+  if (reRun.failure) return reRun.failure;
+  const finalArchiveFailure = await inspectLibft(exercise, directory, start);
+  if (finalArchiveFailure) return finalArchiveFailure;
+  const changedAfterTargets = await verifyMakeInputs(exercise, directory, start, source);
+  if (changedAfterTargets) return changedAfterTargets;
+  const cleanAfterRe = await runMake(exercise, directory, start, ['clean']);
+  if (cleanAfterRe.failure) return cleanAfterRe.failure;
+  const dirtyFinalClean = await verifyExactFiles(exercise, directory, start, [...baseFiles, 'libft.a'], 'make re ardından make clean');
+  if (dirtyFinalClean) return dirtyFinalClean;
+  return result(exercise, start, true, 'complete');
+}
+
 export async function evaluateCExercise(exercise, source, moduleDirectory) {
   const start = Date.now();
   const directory = join(moduleDirectory, exercise.id);
   await mkdir(directory, { recursive: true });
-  if (source.includes(0)) return result(exercise, start, false, 'validation', 'Kaynak dosyada gecersiz ikili veri var.');
+  if (exercise.kind === 'libft-script') {
+    const sources = source instanceof Map ? source : new Map();
+    return evaluateLibftScript(exercise, sources, directory, start);
+  }
+  if (exercise.kind === 'makefile') return evaluateMakefile(exercise, source, directory, start);
+  if (!Buffer.isBuffer(source) || source.includes(0)) return result(exercise, start, false, 'validation', 'Kaynak dosyada gecersiz ikili veri var.');
   await writeFile(join(directory, exercise.file), source);
+  for (const [name, contents] of Object.entries(exercise.supportFiles ?? {})) {
+    await writeFile(join(directory, name), contents);
+  }
+
+  if (exercise.header) {
+    const flags = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-fno-stack-protector', '-I/input'];
+    await writeFile(join(directory, 'cwork_harness.c'), exercise.harness);
+    const linked = await runSandbox(directory, ['/usr/bin/gcc', ...flags, '/input/cwork_harness.c', '-o', '/input/program'], { writable: true, seconds: 8, memory: 512 });
+    if (linked.code !== 0) return result(exercise, start, false, 'compile', clean(linked.stderr, directory) || 'Header test programi derlenemedi. Tanimlari ve makrolari kontrol et.');
+    for (const [index, test] of exercise.cases.entries()) {
+      const run = await execute(exercise, directory, test.args);
+      if (run.error) return result(exercise, start, false, run.stage, `Test ${index + 1}: ${test.name}.\n${run.error}`);
+      const expected = Buffer.from(test.expected);
+      if (!run.stdout.equals(expected)) return result(exercise, start, false, 'output', `Test ${index + 1}: ${test.name}.\nBeklenen: ${JSON.stringify(test.expected)}\nAlinan: ${JSON.stringify(run.stdout.toString('utf8').slice(0, 300))}`);
+    }
+    return result(exercise, start, true, 'complete');
+  }
   const compilation = await compileObject(exercise, directory);
   if (compilation.error) return result(exercise, start, false, 'compile', compilation.error);
   if (compilation.rules) return result(exercise, start, false, 'rules', compilation.rules);
@@ -132,7 +398,7 @@ export async function evaluateCExercise(exercise, source, moduleDirectory) {
   }
 
   await writeFile(join(directory, 'cwork_harness.c'), exercise.harness);
-  const linked = await runSandbox(directory, ['/usr/bin/gcc', ...compilation.flags, '/input/student.o', '/input/cwork_harness.c', '-o', '/input/program'], { writable: true, seconds: 8, memory: 512 });
+  const linked = await runSandbox(directory, ['/usr/bin/gcc', ...compilation.flags, '-I/input', '/input/student.o', '/input/cwork_harness.c', ...(exercise.linkFlags ?? []), '-o', '/input/program'], { writable: true, seconds: 8, memory: 512 });
   if (linked.code !== 0) return result(exercise, start, false, 'link', clean(linked.stderr, directory) || 'Test programi olusturulamadi. Fonksiyon prototipini kontrol et.');
   const run = await execute(exercise, directory);
   if (run.error) return result(exercise, start, false, run.stage, run.error);

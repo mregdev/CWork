@@ -5,6 +5,15 @@ import { runSandbox } from './sandbox.mjs';
 const make = (id, title, file, cases) => ({ id, title, file, cases });
 const outputCase = (setup, expected, input = '') => ({ setup, expected, input });
 
+export function isGitLastFiveCommand(source) {
+  const lines = source.toString('utf8').split('\n').map((line) => line.trim()).filter(Boolean);
+  if (lines[0]?.startsWith('#!')) lines.shift();
+  if (lines.length !== 1) return false;
+  const command = lines[0].replace(/\s+/gu, ' ');
+  return /^git rev-list --max-count(?:=| )5 HEAD$/u.test(command)
+    || /^git log (?:-5|-n 5|--max-count(?:=| )5) --format(?:=| )(?:%H|'%H'|"%H")$/u.test(command);
+}
+
 function displayText(value, limit = 180) {
   if (!value.length) return '<boş çıktı>';
   const visible = value.replaceAll('\\', '\\\\').replaceAll('\r', '\\r').replaceAll('\n', '\\n').replaceAll('\t', '\\t');
@@ -43,10 +52,7 @@ export const shellTests = {
       outputCase('mkdir Z a; touch B zzz', 'B\nZ/\na/\nzzz\n'),
       outputCase(':', ''),
     ]),
-    make('ex04', 'Son commitler', 'git_commit.sh', [2, 7].map((count) => ({
-      setup: `git init -q; git config user.email learner@cwork.invalid; git config user.name Learner; i=0; while [ "$i" -lt ${count} ]; do git -c commit.gpgsign=false commit --allow-empty -qm "practice $i"; i=$((i+1)); done; git rev-list --max-count=5 HEAD > /tmp/expected`,
-      dynamicExpected: true,
-    }))),
+    { ...make('ex04', 'Son commitler', 'git_commit.sh', []), commandOnly: 'git-last-five' },
     make('ex05', 'Yedekleri bul', 'find_backups.sh', [
       outputCase('mkdir -p sub "folder~"; touch "draft~" "#memo#" "#one" normal sub/"a b~"; ln -s draft~ link~', './#memo#\n./draft~\n./sub/a b~\n'),
       outputCase('mkdir empty; touch safe', ''),
@@ -100,6 +106,11 @@ export async function evaluateShellExercise(exercise, source, moduleDirectory) {
   await writeFile(join(directory, 'answer.sh'), source);
   const syntax = await runSandbox(directory, ['/bin/sh', '-n', '/input/answer.sh']);
   if (syntax.code !== 0) return result(false, 'compile', syntax.stderr.toString('utf8').slice(0, 1500) || 'Shell sözdizimi doğrulanamadı.');
+  if (exercise.commandOnly === 'git-last-five') {
+    return isGitLastFiveCommand(source)
+      ? result(true, 'complete', '')
+      : result(false, 'output', 'git_commit.sh yalnızca son beş tam commit hash’ini isteyen tek Git komutunu içermeli.');
+  }
 
   for (const [index, test] of exercise.cases.entries()) {
     await writeFile(join(directory, 'stdin.txt'), test.input ?? '');

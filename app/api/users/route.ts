@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       .prepare(
         `SELECT id, username, display_name AS displayName, role,
        profile_staff AS profileStaff, profile_admin AS profileAdmin, created_at AS createdAt,
-       EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'piscine' AND p.item_id = 'c07' AND p.status = 'passed') AS piscineComplete,
+       EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'piscine' AND p.item_id = 'c09' AND p.status = 'passed') AS piscineComplete,
        EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'cursus' AND p.item_id = 'm0' AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess
        FROM users ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, display_name`,
       )

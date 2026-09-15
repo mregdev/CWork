@@ -23,6 +23,7 @@ const ignoredRootFiles = new Set([
   'license.txt',
 ]);
 const ignoredRootDirectories = new Set(['.git', '.github']);
+const exerciseFiles = (exercise) => exercise.files?.length ? exercise.files : [exercise.file];
 
 const gitEnvironment = Object.fromEntries(
   ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE']
@@ -120,11 +121,12 @@ export async function collectRepositorySubmission(repositoryRoot, moduleId, exer
     const exercise = expected.get(entry.name);
     const exerciseRoot = join(sourceRoot, entry.name);
     const exerciseEntries = await readdir(exerciseRoot, { withFileTypes: true });
+    const allowedFiles = new Set(exerciseFiles(exercise));
     for (const child of exerciseEntries) {
       const path = join(exerciseRoot, child.name);
       const stat = await lstat(path);
       if (stat.isSymbolicLink()) throw new Error(`Sembolik bağlantı teslim edilemez: ${entry.name}/${child.name}`);
-      if (!child.isFile() || child.name !== exercise.file)
+      if (!child.isFile() || !allowedFiles.has(child.name))
         throw new Error(`Beklenmeyen egzersiz dosyası: ${entry.name}/${child.name}`);
       visitedFiles++;
       visitedBytes += stat.size;
@@ -137,12 +139,14 @@ export async function collectRepositorySubmission(repositoryRoot, moduleId, exer
         throw new Error('Teslim dosyaları toplam 1 MB sınırını aşıyor.');
       files.set(`${entry.name}/${child.name}`, await readFile(path));
     }
+    const missingFile = exerciseFiles(exercise).find((name) => !files.has(`${entry.name}/${name}`));
+    if (missingFile) throw new Error(`${entry.name}/${missingFile} eksik. Egzersizin bütün dosyaları birlikte teslim edilmeli.`);
   }
 
   if (!files.size) throw new Error('Teslimde en az ex00 bulunmalı.');
-  const submittedExercises = exercises.filter((exercise) => files.has(`${exercise.id}/${exercise.file}`));
-  const lastSubmitted = exercises.findLastIndex((exercise) => files.has(`${exercise.id}/${exercise.file}`));
-  const gap = exercises.find((exercise, index) => index <= lastSubmitted && !files.has(`${exercise.id}/${exercise.file}`));
+  const submittedExercises = exercises.filter((exercise) => exerciseFiles(exercise).every((name) => files.has(`${exercise.id}/${name}`)));
+  const lastSubmitted = exercises.findLastIndex((exercise) => exerciseFiles(exercise).some((name) => files.has(`${exercise.id}/${name}`)));
+  const gap = exercises.find((exercise, index) => index <= lastSubmitted && !submittedExercises.includes(exercise));
   if (gap) throw new Error(`${gap.id}/${gap.file} eksik. Egzersizler ex00'dan başlayarak arada boşluk bırakmadan teslim edilmeli.`);
   return { files, exercises: submittedExercises };
 }

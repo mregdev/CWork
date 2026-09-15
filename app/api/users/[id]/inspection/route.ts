@@ -19,7 +19,7 @@ export async function GET(request: Request, context: Context) {
   const student = await db.prepare(`SELECT id,username,display_name AS displayName,role,
     created_at AS createdAt,evaluation_points AS evaluationPoints,
     EXISTS(SELECT 1 FROM progress p WHERE p.user_id=users.id AND p.scope='piscine'
-      AND p.item_id='c07' AND p.status='passed') AS piscineComplete,
+      AND p.item_id='c09' AND p.status='passed') AS piscineComplete,
     EXISTS(SELECT 1 FROM progress p WHERE p.user_id=users.id AND p.scope='cursus'
       AND p.item_id='m0' AND p.status IN ('active','revision','passed')) AS cursusAccess
     FROM users WHERE id=?`).bind(id).first<{

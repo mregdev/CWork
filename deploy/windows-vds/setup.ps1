@@ -130,8 +130,26 @@ function Initialize-CWorkWsl {
         }
         if ($LASTEXITCODE -ne 0) { throw 'Ubuntu WSL kurulumu tamamlanamadi. Sunucuyu yeniden baslatip kurulumu tekrar deneyin.' }
     }
-    & wsl.exe --set-version Ubuntu 2
-    if ($LASTEXITCODE -ne 0) { throw 'Ubuntu WSL2 bicimine gecirilemedi. Nested virtualization destegini kontrol edin.' }
+
+    $ubuntuRow = @(& wsl.exe --list --verbose) |
+        ForEach-Object { ($_ -replace "`0", '').Trim() } |
+        Where-Object { $_ -match '^\*?\s*Ubuntu\s+.+\s+([12])$' } |
+        Select-Object -First 1
+    $ubuntuVersion = if ($ubuntuRow -and $ubuntuRow -match '([12])$') { [int]$Matches[1] } else { 0 }
+    if ($ubuntuVersion -ne 2) {
+        # Calisan dagitimi donusturmeye calismak WSL_E_VM_MODE_INVALID_STATE verebilir.
+        & wsl.exe --terminate Ubuntu 2>$null
+        Start-Sleep -Seconds 2
+        & wsl.exe --set-version Ubuntu 2
+        if ($LASTEXITCODE -ne 0) {
+            & wsl.exe --shutdown
+            Start-Sleep -Seconds 3
+            & wsl.exe --set-version Ubuntu 2
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'Ubuntu WSL2 bicimine gecirilemedi. Sunucuyu yeniden baslatin ve nested virtualization destegini kontrol edin.' }
+    } else {
+        Write-Host 'Ubuntu zaten WSL2 biciminde.'
+    }
 
     $linuxSetup = 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get install -y bubblewrap build-essential binutils clang git coreutils findutils gawk sed && (id -u cwork >/dev/null 2>&1 || useradd -m -s /bin/bash cwork) && printf "[user]\ndefault=cwork\n[interop]\nappendWindowsPath=false\n" > /etc/wsl.conf'
     & wsl.exe -d Ubuntu -u root --exec /bin/sh -lc $linuxSetup

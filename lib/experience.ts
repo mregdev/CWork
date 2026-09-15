@@ -19,6 +19,8 @@ const PISCINE_PROJECT_XP: Readonly<Record<string, number>> = Object.freeze({
   c05: 800,
   c06: 900,
   c07: 1000,
+  c08: 1100,
+  c09: 1200,
 });
 
 const CURSUS_PROJECT_XP = 3000;

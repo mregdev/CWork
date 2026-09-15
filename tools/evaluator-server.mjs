@@ -16,9 +16,10 @@ import {
 } from '../lib/grading-policy-data.mjs';
 
 const HOST = '127.0.0.1';
-const PORT = 43142;
+const PORT = Number(process.env.CWORK_EVALUATOR_PORT ?? 43142);
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_FILE_BYTES = 64 * 1024;
+const exerciseFiles = (exercise) => exercise.files?.length ? exercise.files : [exercise.file];
 const projectRoot = resolve(import.meta.dirname, '..');
 const temporaryRoot = resolve(projectRoot, '.runner-tmp');
 
@@ -181,7 +182,7 @@ async function parseSubmission(request) {
   for (const entry of form.getAll('files')) {
     if (typeof entry === 'string') throw new Error('Geçersiz teslim dosyası.');
     const safeName = entry.name.replaceAll('\\', '/');
-    if (!exercises.some((exercise) => safeName === exercise.id + '/' + exercise.file)) {
+    if (!exercises.some((exercise) => exerciseFiles(exercise).some((name) => safeName === exercise.id + '/' + name))) {
       throw new Error('Beklenmeyen teslim yolu: ' + safeName);
     }
     if (files.has(safeName)) throw new Error(`Aynı isimde birden fazla dosya var: ${safeName}`);
@@ -190,11 +191,21 @@ async function parseSubmission(request) {
   }
 
   if (!files.size) throw new Error('Teslimde en az ex00 bulunmalı.');
-  const submittedExercises = exercises.filter((exercise) => files.has(exercise.id + '/' + exercise.file));
-  const lastSubmitted = exercises.findLastIndex((exercise) => files.has(exercise.id + '/' + exercise.file));
-  const gap = exercises.find((exercise, index) => index <= lastSubmitted && !files.has(exercise.id + '/' + exercise.file));
+  const partialExercise = exercises.find((exercise) => {
+    const names = exerciseFiles(exercise);
+    return names.some((name) => files.has(exercise.id + '/' + name))
+      && names.some((name) => !files.has(exercise.id + '/' + name));
+  });
+  if (partialExercise) {
+    const missing = exerciseFiles(partialExercise).find((name) => !files.has(partialExercise.id + '/' + name));
+    throw new Error(`${partialExercise.id}/${missing} eksik. Egzersizin bütün dosyaları birlikte teslim edilmeli.`);
+  }
+  const submittedExercises = exercises.filter((exercise) => exerciseFiles(exercise).every((name) => files.has(exercise.id + '/' + name)));
+  const lastSubmitted = exercises.findLastIndex((exercise) => exerciseFiles(exercise).some((name) => files.has(exercise.id + '/' + name)));
+  const gap = exercises.find((exercise, index) => index <= lastSubmitted && !submittedExercises.includes(exercise));
   if (gap) throw new Error(`${gap.id}/${gap.file} eksik. Egzersizler ex00'dan başlayarak arada boşluk bırakmadan teslim edilmeli.`);
-  if (files.size !== submittedExercises.length) throw new Error('Teslimde yalnızca subjectte belirtilen dosyalar bulunmalı.');
+  const expectedFileCount = submittedExercises.reduce((sum, exercise) => sum + exerciseFiles(exercise).length, 0);
+  if (files.size !== expectedFileCount) throw new Error('Teslimde yalnızca subjectte belirtilen dosyalar bulunmalı.');
   return { module: moduleId, files, exercises: submittedExercises, allExercises: exercises, grading };
 }
 
@@ -281,7 +292,9 @@ async function evaluateSubmission(submission) {
       const evaluate = submission.module === 'c00'
         ? evaluateExercise
         : submission.module in cTests ? evaluateCExercise : evaluateShellExercise;
-      results.push(await evaluate(exercise, submission.files.get(exercise.id + '/' + exercise.file), workDirectory));
+      const names = exerciseFiles(exercise);
+      const sources = new Map(names.map((name) => [name, submission.files.get(exercise.id + '/' + name)]));
+      results.push(await evaluate(exercise, names.length === 1 ? sources.get(names[0]) : sources, workDirectory));
     }
     const passed = results.filter((result) => result.status === 'passed').length;
     const grade = scoreAutomatedResults(

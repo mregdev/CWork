@@ -19,6 +19,7 @@ export type PiscineExercise = {
   id: string;
   title: string;
   file: string;
+  files?: string[];
   status: ProgressStatus;
 };
 
@@ -39,13 +40,14 @@ export type PiscineModule = {
 };
 
 function exercises(
-  names: Array<[string, string]>,
+  names: Array<[string, string, string[]?]>,
   moduleStatus: ProgressStatus,
 ): PiscineExercise[] {
-  return names.map(([title, file], index) => ({
+  return names.map(([title, file, files], index) => ({
     id: `ex${index.toString().padStart(2, '0')}`,
     title,
     file,
+    ...(files ? { files } : {}),
     status: moduleStatus === 'active' ? 'active' : 'locked',
   }));
 }
@@ -126,6 +128,8 @@ export const piscineProjectXp: Readonly<Record<string, number>> = Object.freeze(
   c05: 800,
   c06: 900,
   c07: 1000,
+  c08: 1100,
+  c09: 1200,
 });
 
 export const piscineModules: PiscineModule[] = [
@@ -280,6 +284,39 @@ export const piscineModules: PiscineModule[] = [
       ['ft_strjoin', 'ft_strjoin.c'],
     ], 'locked'),
   },
+  {
+    id: 'c08',
+    subjectUrl: '/subjects/c08.pdf',
+    automated: true,
+    title: 'C08',
+    summary: 'Header dosyaları, makrolar, yapılar ve dinamik tablolar',
+    status: 'locked',
+    completed: 0,
+    total: 6,
+    exercises: exercises([
+      ['ft.h', 'ft.h'],
+      ['ft_boolean.h', 'ft_boolean.h'],
+      ['ft_abs.h', 'ft_abs.h'],
+      ['ft_point.h', 'ft_point.h'],
+      ['ft_strs_to_tab', 'ft_strs_to_tab.c'],
+      ['ft_show_tab', 'ft_show_tab.c'],
+    ], 'locked'),
+  },
+  {
+    id: 'c09',
+    subjectUrl: '/subjects/c09.pdf',
+    automated: true,
+    title: 'C09',
+    summary: 'Statik kütüphane, Makefile ve string parçalama',
+    status: 'locked',
+    completed: 0,
+    total: 3,
+    exercises: exercises([
+      ['libft', 'libft_creator.sh', ['libft_creator.sh', 'ft_putchar.c', 'ft_swap.c', 'ft_putstr.c', 'ft_strlen.c', 'ft_strcmp.c']],
+      ['Makefile', 'Makefile'],
+      ['ft_split', 'ft_split.c'],
+    ], 'locked'),
+  },
   ...shellModules,
 ].map((module) => ({
   ...module,
@@ -297,7 +334,7 @@ export function previousModuleId(id: string): string | undefined {
 
 export function nextModuleId(id: string): string | undefined {
   if (id === 'shell00') return 'shell01';
-  if (id === 'shell01' || id === 'c07') return undefined;
+  if (id === 'shell01' || id === 'c09') return undefined;
   const index = piscineModules.findIndex((module) => module.id === id);
   return index >= 0 ? piscineModules[index + 1]?.id : undefined;
 }

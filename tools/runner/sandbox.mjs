@@ -67,7 +67,7 @@ export async function runSandbox(directory, command, { writable = false, seconds
 export async function probeSandbox(directory) {
   try {
   const result = await runSandbox(directory, ['/bin/sh', '-c',
-    'command -v gcc clang nm git find sort awk sed stat readlink cmp >/dev/null && gcc --version >/dev/null && awk "BEGIN {printf \\"ready\\"}"'], { seconds: 5 });
+    'command -v gcc clang nm ar make git find sort awk sed stat readlink cmp >/dev/null && gcc --version >/dev/null && make --version >/dev/null && awk "BEGIN {printf \\"ready\\"}"'], { seconds: 5 });
   return result.code === 0 && result.stdout.toString() === 'ready';
   } catch { return false; }
 }
