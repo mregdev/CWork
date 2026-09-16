@@ -264,6 +264,10 @@ export function ProjectWorkspace({
 
   async function enroll() {
     if (viewingAnother || !project || busy || enrollment || enrollmentLocked) return;
+    const retrying = project.status === 'passed' || project.status === 'revision' || outcome === 'revision';
+    if (retrying && !window.confirm(
+      `${project.title} projesine yeniden kayıt olmak istediğine emin misin? Yeni bir deneme başlatılacak.`,
+    )) return;
     setBusy(true);
     setError('');
     try {
