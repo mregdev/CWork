@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net.Sockets;
+using System.Media;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
@@ -124,7 +125,9 @@ namespace CWork53Manager
         private StatusCard versionCard;
         private RichTextBox logBox;
         private Label operationLabel;
+        private Label progressPercent;
         private ProgressBar progress;
+        private Button dismissProgressButton;
         private readonly List<Button> buttons = new List<Button>();
         private Button startButton;
         private Button stopButton;
@@ -132,8 +135,13 @@ namespace CWork53Manager
         private Process activeProcess;
         private Process watchdog;
         private string activeAction = "";
+        private string operationStage = "Hazır";
+        private int operationPercent;
+        private DateTime operationStartedAt;
+        private DateTime lastOutputAt;
         private bool busy;
         private readonly System.Windows.Forms.Timer statusTimer;
+        private readonly System.Windows.Forms.Timer operationTimer;
 
         internal ManagerForm()
         {
@@ -146,7 +154,12 @@ namespace CWork53Manager
             Text = "CWork 53 Yönetim";
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(1040, 720);
-            MinimumSize = new Size(920, 650);
+            MinimumSize = new Size(760, 560);
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
+            MinimizeBox = true;
+            SizeGripStyle = SizeGripStyle.Show;
+            ShowInTaskbar = true;
             BackColor = background;
             ForeColor = text;
             Font = new Font("Segoe UI", 9F);
@@ -159,11 +172,19 @@ namespace CWork53Manager
             statusTimer.Interval = 2500;
             statusTimer.Tick += delegate { if (!busy) RefreshStatus(); };
             statusTimer.Start();
+            operationTimer = new System.Windows.Forms.Timer();
+            operationTimer.Interval = 1000;
+            operationTimer.Tick += delegate { if (busy) UpdateOperationDisplay(); };
+            operationTimer.Start();
             Shown += delegate
             {
+                EnsureWindowVisible();
+                Activate();
+                BringToFront();
                 AppendLog("Yönetim uygulaması hazır. Otomatik yedekleme kapalıdır.");
                 RefreshStatus();
             };
+            Activated += delegate { if (WindowState == FormWindowState.Normal) EnsureWindowVisible(); };
         }
 
         private void BuildInterface()
@@ -175,9 +196,9 @@ namespace CWork53Manager
             layout.RowCount = 5;
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 74));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 180));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
             Controls.Add(layout);
 
             var header = new Panel { Dock = DockStyle.Fill };
@@ -218,6 +239,7 @@ namespace CWork53Manager
             {
                 Dock = DockStyle.Fill,
                 WrapContents = true,
+                AutoScroll = true,
                 FlowDirection = FlowDirection.LeftToRight
             };
             startButton = CreateButton("Siteyi Başlat", true, delegate { RunScript("start.ps1", "Site başlatma", ""); });
@@ -239,43 +261,100 @@ namespace CWork53Manager
             foreach (var button in buttons) actions.Controls.Add(button);
             layout.Controls.Add(actions, 0, 2);
 
-            var logPanel = new Panel { Dock = DockStyle.Fill, BackColor = surface, BorderStyle = BorderStyle.FixedSingle };
+            var logPanel = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = surface,
+                BorderStyle = BorderStyle.FixedSingle,
+                Padding = new Padding(14, 8, 14, 10),
+                ColumnCount = 1,
+                RowCount = 2
+            };
+            logPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
+            logPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             logPanel.Controls.Add(new Label
             {
                 Text = "İŞLEM GÜNLÜĞÜ",
                 ForeColor = accent,
                 Font = new Font("Segoe UI Semibold", 8F),
                 AutoSize = true,
-                Location = new Point(14, 12)
-            });
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0)
+            }, 0, 0);
             logBox = new RichTextBox
             {
                 ReadOnly = true,
                 BorderStyle = BorderStyle.None,
                 BackColor = surface,
                 ForeColor = text,
-                Font = new Font("Consolas", 9F),
-                Location = new Point(14, 36),
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-                Size = new Size(962, 225),
-                DetectUrls = false
+                Font = new Font("Consolas", 9.5F),
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 2, 0, 2),
+                DetectUrls = false,
+                WordWrap = false,
+                ScrollBars = RichTextBoxScrollBars.Both
             };
-            logPanel.Controls.Add(logBox);
+            logPanel.Controls.Add(logBox, 0, 1);
             layout.Controls.Add(logPanel, 0, 3);
 
-            var footer = new Panel { Dock = DockStyle.Fill };
-            operationLabel = new Label { Text = "Hazır", AutoSize = true, ForeColor = muted, Location = new Point(0, 10) };
+            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1 };
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 63));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 5));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 5));
+            operationLabel = new Label
+            {
+                Text = "Hazır",
+                AutoEllipsis = true,
+                ForeColor = muted,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0)
+            };
             progress = new ProgressBar
             {
-                Style = ProgressBarStyle.Marquee,
-                MarqueeAnimationSpeed = 28,
+                Style = ProgressBarStyle.Continuous,
+                Minimum = 0,
+                Maximum = 100,
                 Visible = false,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Size = new Size(210, 6),
-                Location = new Point(770, 13)
+                Dock = DockStyle.Fill,
+                Margin = new Padding(8, 16, 8, 15)
             };
-            footer.Controls.Add(operationLabel);
-            footer.Controls.Add(progress);
+            progressPercent = new Label
+            {
+                Text = "",
+                ForeColor = accent,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleRight,
+                Margin = new Padding(0)
+            };
+            dismissProgressButton = new Button
+            {
+                Text = "×",
+                Visible = false,
+                Dock = DockStyle.Fill,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = background,
+                ForeColor = muted,
+                Font = new Font("Segoe UI", 11F),
+                Margin = new Padding(6, 7, 0, 6),
+                Cursor = Cursors.Hand,
+                TabStop = false
+            };
+            dismissProgressButton.FlatAppearance.BorderColor = border;
+            dismissProgressButton.Click += delegate
+            {
+                progress.Visible = false;
+                progressPercent.Text = "";
+                dismissProgressButton.Visible = false;
+                operationLabel.Text = "Hazır";
+                operationLabel.ForeColor = muted;
+            };
+            footer.Controls.Add(operationLabel, 0, 0);
+            footer.Controls.Add(progress, 1, 0);
+            footer.Controls.Add(progressPercent, 2, 0);
+            footer.Controls.Add(dismissProgressButton, 3, 0);
             layout.Controls.Add(footer, 0, 4);
         }
 
@@ -317,8 +396,8 @@ namespace CWork53Manager
             var button = new Button
             {
                 Text = label,
-                Size = new Size(184, 45),
-                Margin = new Padding(0, 0, 10, 10),
+                Size = new Size(165, 45),
+                Margin = new Padding(0, 0, 8, 10),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = primary ? accentDark : surface,
                 ForeColor = text,
@@ -339,7 +418,7 @@ namespace CWork53Manager
             if (busy) return;
             var script = Path.Combine(scripts, file);
             if (!File.Exists(script)) { AppendLog("Dosya bulunamadı: " + script); return; }
-            SetBusy(true, action + " çalışıyor...");
+            SetBusy(true, action);
             AppendLog(action + " başlatıldı.");
             var info = new ProcessStartInfo
             {
@@ -354,11 +433,11 @@ namespace CWork53Manager
             var process = new Process { StartInfo = info, EnableRaisingEvents = true };
             process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args)
             {
-                if (args.Data != null) SafeUi(delegate { AppendLog(args.Data); });
+                if (args.Data != null) SafeUi(delegate { HandleProcessLine(args.Data); });
             };
             process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs args)
             {
-                if (args.Data != null) SafeUi(delegate { AppendLog(args.Data); });
+                if (args.Data != null) SafeUi(delegate { HandleProcessLine(args.Data); });
             };
             process.Exited += delegate
             {
@@ -378,8 +457,22 @@ namespace CWork53Manager
                 process.Dispose();
                 activeProcess = null;
                 activeAction = "";
-                SetBusy(false, "Hazır");
+                FinishOperation(false, action + " başlatılamadı");
             }
+        }
+
+        private void HandleProcessLine(string line)
+        {
+            lastOutputAt = DateTime.Now;
+            var marker = Regex.Match(line, "^::CWORK_PROGRESS::([0-9]{1,3})::(.*)$");
+            if (marker.Success)
+            {
+                int value;
+                if (int.TryParse(marker.Groups[1].Value, out value))
+                    SetOperationProgress(value, marker.Groups[2].Value.Trim());
+                return;
+            }
+            AppendLog(line);
         }
 
         private void CompleteAction(Process process)
@@ -393,7 +486,7 @@ namespace CWork53Manager
             process.Dispose();
             activeProcess = null;
             activeAction = "";
-            SetBusy(false, "Hazır");
+            FinishOperation(exitCode == 0, completedAction);
             RefreshStatus();
             if (exitCode == 0 && completedAction == "Güncellemeleri uygulama" && ManagerUpdateWaiting())
             {
@@ -424,16 +517,89 @@ namespace CWork53Manager
         private void SetBusy(bool value, string message)
         {
             busy = value;
-            operationLabel.Text = message;
-            operationLabel.ForeColor = value ? accent : muted;
-            progress.Visible = value;
+            if (value)
+            {
+                operationStartedAt = DateTime.Now;
+                lastOutputAt = operationStartedAt;
+                operationStage = message;
+                operationPercent = 1;
+                progress.Style = ProgressBarStyle.Continuous;
+                progress.Value = operationPercent;
+                progress.Visible = true;
+                progressPercent.Text = operationPercent + "%";
+                dismissProgressButton.Visible = false;
+                operationLabel.ForeColor = accent;
+                UpdateOperationDisplay();
+            }
             foreach (var button in buttons) button.Enabled = !value;
+        }
+
+        private void SetOperationProgress(int value, string stage)
+        {
+            operationPercent = Math.Max(0, Math.Min(100, value));
+            if (!string.IsNullOrWhiteSpace(stage)) operationStage = stage;
+            var indeterminateStage = operationStage.IndexOf("uzun surebilir", StringComparison.OrdinalIgnoreCase) >= 0;
+            progress.Style = indeterminateStage ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
+            progress.MarqueeAnimationSpeed = indeterminateStage ? 24 : 0;
+            if (!indeterminateStage) progress.Value = operationPercent;
+            progress.Visible = true;
+            progressPercent.Text = operationPercent + (indeterminateStage ? "%+" : "%");
+            UpdateOperationDisplay();
+        }
+
+        private void UpdateOperationDisplay()
+        {
+            var elapsed = DateTime.Now - operationStartedAt;
+            var silent = DateTime.Now - lastOutputAt;
+            operationLabel.Text = operationStage + " · " + FormatDuration(elapsed) + " geçti · son çıktı " +
+                Math.Max(0, (int)silent.TotalSeconds) + " sn önce";
+            operationLabel.ForeColor = silent.TotalSeconds >= 60 ? amber : accent;
+        }
+
+        private void FinishOperation(bool succeeded, string action)
+        {
+            busy = false;
+            var elapsed = DateTime.Now - operationStartedAt;
+            if (succeeded)
+            {
+                operationPercent = 100;
+                progress.Style = ProgressBarStyle.Continuous;
+                progress.Value = 100;
+                progressPercent.Text = "100%";
+                operationLabel.Text = action + " tamamlandı · " + FormatDuration(elapsed);
+                operationLabel.ForeColor = green;
+                SystemSounds.Asterisk.Play();
+            }
+            else
+            {
+                progress.Style = ProgressBarStyle.Continuous;
+                progress.Value = operationPercent;
+                progressPercent.Text = operationPercent + "%";
+                operationLabel.Text = action + " · hata oluştu · " + FormatDuration(elapsed);
+                operationLabel.ForeColor = red;
+                SystemSounds.Exclamation.Play();
+            }
+            progress.Visible = true;
+            dismissProgressButton.Visible = true;
+            foreach (var button in buttons) button.Enabled = true;
+        }
+
+        private static string FormatDuration(TimeSpan elapsed)
+        {
+            if (elapsed.TotalHours >= 1) return ((int)elapsed.TotalHours) + " sa " + elapsed.Minutes + " dk";
+            if (elapsed.TotalMinutes >= 1) return ((int)elapsed.TotalMinutes) + " dk " + elapsed.Seconds + " sn";
+            return Math.Max(0, (int)elapsed.TotalSeconds) + " sn";
         }
 
         private void AppendLog(string message)
         {
             if (string.IsNullOrWhiteSpace(message)) return;
             var clean = Regex.Replace(message, "\\x1B\\[[0-9;?]*[ -/]*[@-~]", "");
+            if (logBox.TextLength > 250000)
+            {
+                logBox.Select(0, 50000);
+                logBox.SelectedText = "";
+            }
             var color = text;
             if (Regex.IsMatch(clean, "hata|error|failed|basarisiz", RegexOptions.IgnoreCase)) color = red;
             else if (Regex.IsMatch(clean, "tamam|hazir|eklendi|guncelleme hazir|başar", RegexOptions.IgnoreCase)) color = green;
@@ -444,7 +610,24 @@ namespace CWork53Manager
             logBox.SelectionColor = color;
             logBox.AppendText(clean + Environment.NewLine);
             logBox.SelectionStart = logBox.TextLength;
+            logBox.SelectionLength = 0;
             logBox.ScrollToCaret();
+        }
+
+        private void EnsureWindowVisible()
+        {
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            if (WindowState == FormWindowState.Maximized) return;
+            var area = Screen.FromRectangle(Bounds).WorkingArea;
+            if (!area.IntersectsWith(Bounds)) area = Screen.PrimaryScreen.WorkingArea;
+            var targetWidth = Math.Min(Width, area.Width);
+            var targetHeight = Math.Min(Height, area.Height);
+            if (targetWidth < MinimumSize.Width || targetHeight < MinimumSize.Height)
+                MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
+            Size = new Size(targetWidth, targetHeight);
+            var x = Math.Max(area.Left, Math.Min(Left, area.Right - Width));
+            var y = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
+            Location = new Point(x, y);
         }
 
         private void RefreshStatus()
@@ -617,6 +800,7 @@ namespace CWork53Manager
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             statusTimer.Stop();
+            operationTimer.Stop();
             if (activeProcess != null && !activeProcess.HasExited)
                 RunHidden("taskkill.exe", "/PID " + activeProcess.Id + " /T /F", false);
             RunStopSynchronously();
@@ -634,7 +818,7 @@ namespace CWork53Manager
                 var process = Process.Start(new ProcessStartInfo
                 {
                     FileName = "powershell.exe",
-                    Arguments = "-NoProfile -ExecutionPolicy Bypass -File " + Quote(path) + " -Quiet",
+                    Arguments = "-NoProfile -ExecutionPolicy Bypass -File " + Quote(path) + " -Quiet -NoProgress",
                     WorkingDirectory = root,
                     UseShellExecute = false,
                     CreateNoWindow = true

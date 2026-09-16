@@ -6,6 +6,7 @@ Assert-CWorkAdministrator
 $root = Get-CWorkRoot
 [void](Disable-CWorkStartupTask)
 Set-Location -LiteralPath $root
+Write-CWorkProgress -Percent 3 -Status 'GitHub kontrol ediliyor'
 
 if (-not (Test-Path -LiteralPath (Join-Path $root '.git') -PathType Container)) {
     throw 'Bu kurulum GitHub klonu degil.'
@@ -28,6 +29,7 @@ if ($beforePull -ne $remote) {
 } else {
     Write-Host 'Kod zaten guncel.' -ForegroundColor DarkCyan
 }
+Write-CWorkProgress -Percent 14 -Status 'Kod durumu inceleniyor'
 
 $targetCommit = (& git.exe rev-parse HEAD).Trim()
 $buildStatePath = Join-Path $root '.vds\build-state.json'
@@ -66,26 +68,34 @@ if (-not $applicationChanged) {
     [pscustomobject]@{ commit = $targetCommit; builtAt = (Get-Date).ToUniversalTime().ToString('o') } |
         ConvertTo-Json | Set-Content -LiteralPath $buildStatePath -Encoding UTF8
     Write-Host 'Yalnizca yonetim veya dokuman dosyalari degisti; site derlemesi gerekmedi.' -ForegroundColor Green
+    Write-CWorkProgress -Percent 100 -Status 'Guncelleme tamamlandi'
     return
 }
 
 $wasRunning = [bool](Get-CWorkState)
 if ($wasRunning) {
+    Write-CWorkProgress -Percent 20 -Status 'Calisan site durduruluyor'
     Write-Host 'Calisan site yeni derleme icin durduruluyor...'
-    & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet
+    & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet -NoProgress
 }
 
 try {
     if ($dependenciesChanged) {
+        Write-CWorkProgress -Percent 28 -Status 'NPM paketleri kuruluyor (uzun surebilir)'
         Write-Host 'Paketler degisti; npm bagimliliklari yenileniyor...'
         Install-CWorkNpmDependencies -RootPath $root
+        Write-CWorkProgress -Percent 55 -Status 'NPM paketleri hazir'
     } else {
         Write-Host 'Paketler degismedi; npm kurulumu atlandi.' -ForegroundColor DarkCyan
+        Write-CWorkProgress -Percent 55 -Status 'Paket kurulumu gerekmiyor'
     }
+    Write-CWorkProgress -Percent 60 -Status 'Uygulama derleniyor (uzun surebilir)'
     Write-Host 'Uygulama degisiklikleri derleniyor...'
     & npm.cmd run build:vds
     if ($LASTEXITCODE -ne 0) { throw 'Yeni surum derlenemedi; loglari inceleyin.' }
+    Write-CWorkProgress -Percent 86 -Status 'Uygulama derlemesi tamamlandi'
     if ($migrationsChanged) {
+        Write-CWorkProgress -Percent 89 -Status 'Veritabani gecisleri uygulaniyor'
         Write-Host 'Veritabani gecisleri uygulaniyor...'
         & npm.cmd run db:migrate
         if ($LASTEXITCODE -ne 0) { throw 'Veritabani migrasyonu basarisiz.' }
@@ -94,12 +104,16 @@ try {
     }
     [pscustomobject]@{ commit = $targetCommit; builtAt = (Get-Date).ToUniversalTime().ToString('o') } |
         ConvertTo-Json | Set-Content -LiteralPath $buildStatePath -Encoding UTF8
-    if ($wasRunning) { & (Join-Path $PSScriptRoot 'start.ps1') -Quiet }
+    if ($wasRunning) {
+        Write-CWorkProgress -Percent 94 -Status 'Site yeniden baslatiliyor'
+        & (Join-Path $PSScriptRoot 'start.ps1') -Quiet -NoProgress
+    }
     Write-Host 'Guncelleme hazir.' -ForegroundColor Green
+    Write-CWorkProgress -Percent 100 -Status 'Guncelleme tamamlandi'
 } catch {
     Write-Error 'Guncelleme tamamlanamadi; veriler silinmedi.'
     if ($wasRunning) {
-        try { & (Join-Path $PSScriptRoot 'start.ps1') -Quiet } catch {
+        try { & (Join-Path $PSScriptRoot 'start.ps1') -Quiet -NoProgress } catch {
             Write-Warning 'Site yeniden acilamadi. Loglari kontrol edin.'
         }
     }

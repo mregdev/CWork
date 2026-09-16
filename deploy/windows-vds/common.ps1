@@ -138,6 +138,16 @@ function Install-CWorkNpmDependencies {
     throw 'npm bagimlilik kurulumu uc denemede tamamlanamadi.'
 }
 
+function Write-CWorkProgress {
+    param(
+        [Parameter(Mandatory = $true)][ValidateRange(0, 100)][int]$Percent,
+        [Parameter(Mandatory = $true)][string]$Status
+    )
+
+    $singleLineStatus = $Status.Replace("`r", ' ').Replace("`n", ' ')
+    [Console]::Out.WriteLine("::CWORK_PROGRESS::$Percent::$singleLineStatus")
+}
+
 function Get-CWorkWireGuardExe {
     $path = Join-Path $env:ProgramFiles 'WireGuard\wireguard.exe'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'WireGuard kurulu degil. Kurulum.ps1 dosyasini yeniden calistirin.' }

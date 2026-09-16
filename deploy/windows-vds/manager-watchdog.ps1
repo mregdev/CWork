@@ -17,7 +17,7 @@ while ($true) {
 # The manager may have been closed with the window X, so cleanup must live in
 # this independent process. stop.ps1 only stops web/test/Caddy; VPN stays up.
 try {
-    & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet
+    & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet -NoProgress
 } catch {
     $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
     $logDirectory = Join-Path $root '.vds\logs'
