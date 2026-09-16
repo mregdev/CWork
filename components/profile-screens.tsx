@@ -361,7 +361,7 @@ export function ProfilesScreen() {
     profiles: PublicProfile[];
   }>('/api/profiles');
   return (
-    <Frame>
+    <Frame fullWidth>
       <div className="profiles-ranking-page">
         <div className="people-heading profiles-ranking-heading">
           <span className="section-kicker">53 / RANKING</span>
@@ -443,6 +443,11 @@ export function ProfileScreen({ username }: { username: string }) {
     return { latest: effective, attempts };
   });
   const own = data.viewerId === data.profile.id;
+  const piscineTimer = data.profile.piscineTimer;
+  const piscineDays =
+    !hasCursusAccess && piscineTimer.running
+      ? piscineTimer.remainingDays ?? 0
+      : '∞';
   const enrolled = data.enrollments.filter((e) => e.scope === scope);
   const pendingEnrollments = enrolled.filter((item) => !item.submitted);
   const passed = projects.filter(
@@ -506,7 +511,7 @@ export function ProfileScreen({ username }: { username: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'claim' }),
       });
-      const item = data.evaluationRequests.find((request) => request.id === id);
+      const item = data!.evaluationRequests.find((request) => request.id === id);
       router.push(item
         ? projectEvaluationHref(item.username, item.scope, item.itemId, item.id)
         : `/evaluations/${encodeURIComponent(id)}`);
@@ -634,7 +639,7 @@ export function ProfileScreen({ username }: { username: string }) {
             </div>
           </article>
           <article
-            className={`profile42-pace${hasCursusAccess ? '' : ' profile42-pace-pool'}`}
+            className={`profile42-pace${hasCursusAccess ? '' : ' profile42-pace-pool'}${piscineTimer.expired ? ' profile42-pace-expired' : ''}`}
           >
             {hasCursusAccess ? (
               <div className="profile42-pace-title">
@@ -646,12 +651,19 @@ export function ProfileScreen({ username }: { username: string }) {
               </div>
             ) : null}
             <div className="profile42-blackhole">
-              <strong>∞</strong>
+              <strong>{piscineDays}</strong>
               <span>days</span>
             </div>
             <div className="profile42-time-left">
               <small>KALAN SÜRE</small>
-              <strong>∞ gün kaldı</strong>
+              <strong>
+                {piscineTimer.expired
+                  ? 'Süren doldu'
+                  : !hasCursusAccess && piscineTimer.running
+                    ? `${piscineTimer.remainingDays} gün kaldı`
+                    : '∞ gün kaldı'}
+              </strong>
+              {piscineTimer.expired ? <span>HAVUZ SÜRESİ SONA ERDİ</span> : null}
             </div>
           </article>
           <article className="profile42-contact">

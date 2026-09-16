@@ -556,6 +556,126 @@ function formatDate(value: string | null) {
   }).format(new Date(value));
 }
 
+function PeerFeedbackList({
+  title,
+  description,
+  reviews,
+  user,
+}: {
+  title: string;
+  description: string;
+  reviews: EvaluationHistoryItem[];
+  user: SessionUser;
+}) {
+  return (
+    <section className="feedback-history-group">
+      <header>
+        <div>
+          <span className="section-kicker">FEEDBACKS</span>
+          <h3>{title}</h3>
+          <p>{description}</p>
+        </div>
+        <strong>{String(reviews.length).padStart(2, '0')}</strong>
+      </header>
+      {!reviews.length ? (
+        <p className="feedback-history-empty">
+          Bu rotada henüz kayıtlı değerlendirme yok.
+        </p>
+      ) : (
+        <div className="feedback-history-list">
+          {reviews.map((review) => {
+            const given = review.direction === 'given';
+            const projectOwner = given ? review.username : user.username;
+            const projectUrl =
+              projectHref(projectOwner, review.scope, review.item_id) +
+              '#review-' +
+              review.id;
+            const pendingSession =
+              given && review.status === 'pending' && review.sessionId
+                ? projectEvaluationHref(
+                    review.username,
+                    review.scope,
+                    review.item_id,
+                    review.sessionId,
+                  )
+                : null;
+            return (
+              <article
+                className={`feedback-history-entry direction-${review.direction}`}
+                key={`${review.direction}-${review.id}`}
+              >
+                <div className="feedback-entry-heading">
+                  <MemberAvatar
+                    id={review.counterpartId}
+                    name={review.displayName}
+                  />
+                  <p>
+                    {given ? (
+                      <>
+                        <strong>@{user.username}</strong>,{' '}
+                        <b>@{review.username}</b> kullanıcısının projesini
+                        değerlendirdi
+                      </>
+                    ) : (
+                      <>
+                        <strong>@{review.username}</strong>, senin projeni
+                        değerlendirdi
+                      </>
+                    )}
+                    <time dateTime={review.completed_at ?? review.created_at}>
+                      {formatDate(review.completed_at ?? review.created_at)}
+                    </time>
+                  </p>
+                  <span className="feedback-project-name">{review.title}</span>
+                  <b className={`feedback-status ${review.status}`}>
+                    {review.status === 'pending'
+                      ? 'bekliyor'
+                      : `${review.score ?? '—'}/100`}
+                  </b>
+                  <Link href={pendingSession ?? projectUrl}>
+                    {pendingSession ? 'Değerlendir' : 'Göster'}
+                    <ChevronRight />
+                  </Link>
+                </div>
+                <div className="feedback-comment-row reviewer-feedback">
+                  <strong>
+                    <small>AKRAN PUANI</small>
+                    {review.status === 'completed'
+                      ? `${review.score ?? '—'}/100`
+                      : '—'}
+                  </strong>
+                  <p>
+                    <span>Değerlendirenin açıklaması</span>
+                    {review.reviewerComment ||
+                      (review.status === 'pending'
+                        ? 'Değerlendirme henüz tamamlanmadı.'
+                        : 'Bu değerlendirmede açıklama yazılmamış.')}
+                  </p>
+                </div>
+                <div className="feedback-comment-row student-feedback">
+                  <strong>
+                    <small>GERİ BİLDİRİM</small>
+                    {review.feedbackRating
+                      ? `${review.feedbackRating}/5`
+                      : '—/5'}
+                  </strong>
+                  <p>
+                    <span>Proje sahibinin değerlendirmesi</span>
+                    {review.studentComment ||
+                      (review.status === 'pending'
+                        ? 'Akran değerlendirmesi tamamlandıktan sonra yazılabilir.'
+                        : 'Proje sahibinin geri bildirimi henüz yok.')}
+                  </p>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function LearningWorkspace({
   view = 'overview',
 }: {
@@ -644,7 +764,7 @@ export default function LearningWorkspace({
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'claim' }),
       });
-      const item = data.evaluationRequests.find((request) => request.id === id);
+      const item = data!.evaluationRequests.find((request) => request.id === id);
       router.push(item
         ? projectEvaluationHref(item.username, item.scope, item.itemId, item.id)
         : `/evaluations/${encodeURIComponent(id)}`);
@@ -657,6 +777,12 @@ export default function LearningWorkspace({
   }
   const visiblePeerHistory = data.reviewHistory.filter(
     (review) => review.scope === evaluationScope,
+  );
+  const givenPeerHistory = visiblePeerHistory.filter(
+    (review) => review.direction === 'given',
+  );
+  const receivedPeerHistory = visiblePeerHistory.filter(
+    (review) => review.direction === 'received',
   );
   const isRevealed = (module: PiscineModule) =>
     ['active', 'revision', 'passed'].includes(module.status) ||
@@ -1014,72 +1140,20 @@ export default function LearningWorkspace({
                 </Link>
               ))}
             </div>
-            <Link
-              className="evaluation-project-link"
-              href={'/profiles/' + encodeURIComponent(user.username)}
-            >
-              Profilimdeki bütün notlar ve akran görüşmeleri <ChevronRight />
-            </Link>
-            <section className="peer-history-panel" aria-labelledby="peer-history-title">
-              <header>
-                <span className="section-kicker">PEER HISTORY</span>
-                <h3 id="peer-history-title">Akran değerlendirmeleri</h3>
-                <p>Sana yapılan ve senin başka öğrencilere yaptığın değerlendirmeler.</p>
-              </header>
-              {!visiblePeerHistory.length ? (
-                <p className="people-muted">Bu rotada henüz akran değerlendirmesi yok.</p>
-              ) : (
-                <div className="peer-history-list">
-                  {visiblePeerHistory.map((review) => (
-                    <Link
-                      className={`peer-history-row direction-${review.direction}`}
-                      href={
-                        review.sessionId
-                          ? projectEvaluationHref(
-                              review.direction === 'received' ? user.username : review.username,
-                              review.scope,
-                              review.item_id,
-                              review.sessionId,
-                            )
-                          : projectHref(
-                              review.direction === 'received'
-                                ? user.username
-                                : review.username,
-                              review.scope,
-                              review.item_id,
-                            ) +
-                            '#review-' +
-                            review.id
-                      }
-                      key={`${review.direction}-${review.id}`}
-                    >
-                      <MemberAvatar
-                        id={review.counterpartId}
-                        name={review.displayName}
-                      />
-                      <span>
-                        <small>
-                          {review.direction === 'received'
-                            ? 'SANA YAPILAN'
-                            : 'SENİN YAPTIĞIN'}
-                        </small>
-                        <strong>{review.title} · {review.displayName}</strong>
-                        <p>
-                          @{review.username} ·{' '}
-                          {formatDate(review.completed_at ?? review.created_at)}
-                        </p>
-                      </span>
-                      <b className={review.status}>
-                        {review.status === 'pending'
-                          ? 'Bekliyor'
-                          : `${review.score ?? '—'}/100`}
-                      </b>
-                      <ChevronRight aria-hidden="true" />
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </section>
+            <div className="feedback-history-board">
+              <PeerFeedbackList
+                title="Yaptığın değerlendirmeler"
+                description="Başka öğrencilerin projelerine verdiğin puanlar ve karşılıklı geri bildirimler."
+                reviews={givenPeerHistory}
+                user={user}
+              />
+              <PeerFeedbackList
+                title="Sana yapılan değerlendirmeler"
+                description="Projelerini değerlendiren öğrencilerin puanları, açıklamaları ve senin geri bildirimin."
+                reviews={receivedPeerHistory}
+                user={user}
+              />
+            </div>
           </section>
         ) : null}
         {!projectGridView ? (

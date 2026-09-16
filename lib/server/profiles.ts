@@ -16,6 +16,15 @@ import {
   normalizeProfileTheme,
 } from '../profile-appearance';
 import { effectiveProjectGrades } from './effective-grades';
+import {
+  piscineTimer,
+  piscineTimerForUser,
+  readPiscineClock,
+} from './piscine-clock';
+
+type ProfileRow = Omit<PublicProfile, 'piscineTimer' | 'cursusAccess'> & {
+  cursusAccess: number | boolean;
+};
 
 export class ProfileError extends Error {
   constructor(
@@ -33,23 +42,34 @@ export function parseSaved<T>(value: string | null, fallback: T): T {
   }
 }
 export async function listProfiles() {
-  const rows = await getDb()
-    .prepare(`SELECT id, username, display_name AS displayName,
-    created_at AS createdAt,
-    EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'cursus' AND p.item_id = 'm0' AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess,
-    evaluation_points AS evaluationPoints,
-    profile_theme AS profileTheme,
-    profile_color AS profileColor,
-    profile_staff AS profileStaff,
-    profile_admin AS profileAdmin
-    FROM users ORDER BY display_name, id`)
-    .all<PublicProfile>();
+  const db = getDb();
+  const [rows, clock, adjustmentRows] = await Promise.all([
+    db
+      .prepare(`SELECT id, username, display_name AS displayName,
+      created_at AS createdAt,
+      EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'cursus' AND p.item_id = 'm0' AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess,
+      evaluation_points AS evaluationPoints,
+      profile_theme AS profileTheme,
+      profile_color AS profileColor,
+      profile_staff AS profileStaff,
+      profile_admin AS profileAdmin
+      FROM users ORDER BY display_name, id`)
+      .all<ProfileRow>(),
+    readPiscineClock(),
+    db
+      .prepare('SELECT user_id AS userId, extra_days AS extraDays FROM piscine_time_adjustments')
+      .all<{ userId: string; extraDays: number }>(),
+  ]);
+  const adjustments = new Map(
+    adjustmentRows.results.map((row) => [row.userId, Number(row.extraDays)]),
+  );
   const profiles = await Promise.all(
     rows.results.map(async (profile) => {
       const experience = await userExperience(profile.id);
+      const cursusAccess = Boolean(profile.cursusAccess);
       return {
         ...profile,
-        cursusAccess: Boolean(profile.cursusAccess),
+        cursusAccess,
         evaluationPoints: Number(profile.evaluationPoints ?? 50),
         profileTheme: normalizeProfileTheme(profile.profileTheme),
         profileColor: normalizeProfileColor(profile.profileColor),
@@ -57,6 +77,11 @@ export async function listProfiles() {
         profileAdmin: Boolean(profile.profileAdmin),
         level: experience.level,
         xp: experience.xp,
+        piscineTimer: piscineTimer(
+          cursusAccess,
+          clock,
+          adjustments.get(profile.id) ?? 0,
+        ),
       };
     }),
   );
@@ -78,16 +103,18 @@ export async function findProfile(username: string) {
     profile_admin AS profileAdmin
     FROM users WHERE username_normalized = ?`)
     .bind(normalizeUsername(username))
-    .first<PublicProfile>();
+    .first<ProfileRow>();
   if (!profile) throw new ProfileError('Profil bulunamadı.', 404);
+  const cursusAccess = Boolean(profile.cursusAccess);
   return {
     ...profile,
-    cursusAccess: Boolean(profile.cursusAccess),
+    cursusAccess,
     evaluationPoints: Number(profile.evaluationPoints ?? 50),
     profileTheme: normalizeProfileTheme(profile.profileTheme),
     profileColor: normalizeProfileColor(profile.profileColor),
     profileStaff: Boolean(profile.profileStaff),
     profileAdmin: Boolean(profile.profileAdmin),
+    piscineTimer: await piscineTimerForUser(profile.id, cursusAccess),
   };
 }
 export async function profileMarks(
@@ -258,6 +285,9 @@ type EvaluationHistoryRow = {
   reviewer_username: string;
   reviewer_name: string;
   sessionId: string | null;
+  reviewer_comment: string | null;
+  student_comment: string | null;
+  feedback_rating: number | null;
 };
 
 /** Both sides of the signed-in learner's peer-evaluation history. */
@@ -267,6 +297,7 @@ export async function evaluationHistory(
   const result = await getDb()
     .prepare(`SELECT r.id,r.evaluation_id,r.reviewer_id,e.user_id AS owner_id,
       e.scope,e.item_id,r.status,r.score,r.created_at,r.completed_at,r.feedback_at,
+      r.reviewer_comment,r.student_comment,r.feedback_rating,
       d.evaluation_id AS decision_id,q.status AS request_status,
       owner.username AS owner_username,owner.display_name AS owner_name,
       reviewer.username AS reviewer_username,reviewer.display_name AS reviewer_name,
@@ -279,7 +310,11 @@ export async function evaluationHistory(
         ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
       LEFT JOIN evaluation_decisions d ON d.evaluation_id=r.evaluation_id
       WHERE (e.user_id=? OR r.reviewer_id=?)
-        AND (e.scope!='piscine' OR q.status IN ('claimed','completed'))
+        AND (
+          e.scope!='piscine'
+          OR r.status='completed'
+          OR q.status IN ('claimed','completed')
+        )
       ORDER BY COALESCE(r.completed_at,r.created_at) DESC,r.id DESC`)
     .bind(userId, userId)
     .all<EvaluationHistoryRow>();
@@ -303,6 +338,10 @@ export async function evaluationHistory(
       created_at: row.created_at,
       completed_at: row.completed_at,
       sessionId: row.sessionId,
+      reviewerComment: row.reviewer_comment,
+      studentComment: row.student_comment,
+      feedbackRating:
+        row.feedback_rating === null ? null : Number(row.feedback_rating),
     };
   });
 }

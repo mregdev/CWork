@@ -1,16 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   BadgeCheck,
+  CalendarClock,
   Code2,
   ClipboardCheck,
   Eye,
   EyeOff,
   ListChecks,
+  ListPlus,
   LockKeyhole,
+  Play,
   ShieldCheck,
   ShieldAlert,
+  Square,
   UnlockKeyhole,
   UserRound,
   XCircle,
@@ -30,6 +34,7 @@ import {
   piscineModules,
 } from '@/lib/curriculum-data';
 import { projectEvaluationHref } from '@/lib/project-reviews';
+import type { PiscineTimer } from '@/lib/server/piscine-clock';
 
 type EnrollmentItem = {
   scope: 'piscine' | 'cursus';
@@ -47,7 +52,15 @@ type UserItem = {
   createdAt: string;
   piscineComplete: number | boolean;
   cursusAccess: number | boolean;
+  piscineTimer: PiscineTimer;
   enrollments: EnrollmentItem[];
+};
+type PiscineControl = {
+  active: boolean;
+  startedAt: string | null;
+  endsAt: string | null;
+  durationDays: number | null;
+  poolStudentCount: number;
 };
 type EvaluationSessionItem = {
   id: string;
@@ -99,6 +112,9 @@ export default function UsersPage() {
   const [evaluationSessions, setEvaluationSessions] = useState<
     EvaluationSessionItem[]
   >([]);
+  const [piscine, setPiscine] = useState<PiscineControl | null>(null);
+  const [poolDays, setPoolDays] = useState('');
+  const [dayChanges, setDayChanges] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -109,35 +125,35 @@ export default function UsersPage() {
   const [cancellingEnrollment, setCancellingEnrollment] = useState<
     string | null
   >(null);
+  const [poolOperation, setPoolOperation] = useState<string | null>(null);
+
+  const loadAdminData = useCallback(async () => {
+    const response = await fetch('/api/users', {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status === 403) {
+      router.replace('/');
+      return;
+    }
+    const result = (await response.json()) as {
+      adminViewMode: AdminViewMode;
+      users: UserItem[];
+      piscine: PiscineControl | null;
+      evaluationSessions: EvaluationSessionItem[];
+      error?: string;
+    };
+    if (!response.ok)
+      throw new Error(result.error ?? 'Kullanıcılar alınamadı.');
+    setViewMode(result.adminViewMode);
+    setUsers(result.users);
+    setPiscine(result.piscine);
+    setEvaluationSessions(result.evaluationSessions ?? []);
+  }, [router]);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/users', {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(20_000),
-    })
-      .then(async (response) => {
-        if (response.status === 403) {
-          router.replace('/');
-          return null;
-        }
-        const result = (await response.json()) as {
-          adminViewMode: AdminViewMode;
-          users: UserItem[];
-          evaluationSessions: EvaluationSessionItem[];
-          error?: string;
-        };
-        if (!response.ok)
-          throw new Error(result.error ?? 'Kullanıcılar alınamadı.');
-        return result;
-      })
-      .then((result) => {
-        if (active && result) {
-          setViewMode(result.adminViewMode);
-          setUsers(result.users);
-          setEvaluationSessions(result.evaluationSessions ?? []);
-        }
-      })
+    loadAdminData()
       .catch((reason) => {
         if (active)
           setError(
@@ -152,7 +168,105 @@ export default function UsersPage() {
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [loadAdminData]);
+
+  async function startPiscine() {
+    if (poolOperation) return;
+    const durationDays = Number(poolDays);
+    if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3650) {
+      setError('Havuz süresini 1 ile 3650 arasında tam gün olarak gir.');
+      return;
+    }
+    const count = piscine?.poolStudentCount ?? 0;
+    if (!window.confirm(
+      `Havuz ${durationDays} gün için başlatılacak. ${count} havuz öğrencisinin tüm havuz projeleri, teslimleri ve notları kalıcı olarak silinecek. Common Core öğrencileri etkilenmeyecek. Devam edilsin mi?`,
+    )) return;
+    const confirmation = window.prompt(
+      'Bu işlem geri alınamaz. Onaylamak için HAVUZU BAŞLAT yaz:',
+    );
+    if (confirmation !== 'HAVUZU BAŞLAT') {
+      setError('Havuz başlatılmadı; doğrulama metni eşleşmedi.');
+      return;
+    }
+    setPoolOperation('start');
+    setError('');
+    setMessage('');
+    try {
+      const result = await requestJson<{ affectedUsers: number }>(
+        '/api/admin/piscine',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'start', durationDays, confirmation }),
+        },
+      );
+      await loadAdminData();
+      setMessage(
+        `Havuz ${durationDays} gün için başlatıldı. ${result.affectedUsers} havuz öğrencisinin eski havuz ilerlemesi temizlendi.`,
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Havuz başlatılamadı.');
+    } finally {
+      setPoolOperation(null);
+    }
+  }
+
+  async function stopPiscine() {
+    if (poolOperation || !piscine?.active) return;
+    if (!window.confirm(
+      'Havuz durdurulsun mu? Öğrencilerin kayıtları silinmeyecek; kalan süreleri sonsuz görünecek.',
+    )) return;
+    setPoolOperation('stop');
+    setError('');
+    setMessage('');
+    try {
+      await requestJson('/api/admin/piscine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'stop', confirmation: 'HAVUZU DURDUR' }),
+      });
+      await loadAdminData();
+      setMessage('Havuz durduruldu. Havuz öğrencilerinin süresi artık sonsuz görünüyor.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Havuz durdurulamadı.');
+    } finally {
+      setPoolOperation(null);
+    }
+  }
+
+  async function changeUserDays(user: UserItem) {
+    if (poolOperation || user.cursusAccess || !piscine?.active) return;
+    const deltaDays = Number(dayChanges[user.id]);
+    if (!Number.isInteger(deltaDays) || deltaDays === 0) {
+      setError('Eklenecek gün için pozitif, eksiltilecek gün için negatif tam sayı gir.');
+      return;
+    }
+    const signed = deltaDays > 0 ? `+${deltaDays}` : String(deltaDays);
+    if (!window.confirm(`${user.displayName} için havuz süresi ${signed} gün değiştirilsin mi?`))
+      return;
+    setPoolOperation(`days:${user.id}`);
+    setError('');
+    setMessage('');
+    try {
+      const result = await requestJson<{ piscineTimer: PiscineTimer }>(
+        `/api/admin/piscine/users/${encodeURIComponent(user.id)}/days`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deltaDays }),
+        },
+      );
+      setUsers((current) => current.map((item) =>
+        item.id === user.id ? { ...item, piscineTimer: result.piscineTimer } : item,
+      ));
+      setDayChanges((current) => ({ ...current, [user.id]: '' }));
+      setMessage(`${user.displayName} için havuz süresi ${signed} gün değiştirildi.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Kullanıcının süresi değiştirilemedi.');
+    } finally {
+      setPoolOperation(null);
+    }
+  }
 
   async function changeViewMode(mode: AdminViewMode) {
     if (switchingView || viewMode === mode) return;
@@ -359,6 +473,81 @@ export default function UsersPage() {
             ) : null}
             {message ? <p className="form-success">{message}</p> : null}
           </div>
+          <section
+            className={`piscine-control-panel${piscine?.active ? ' active' : ''}`}
+            aria-label="Havuz zaman yönetimi"
+          >
+            <header>
+              <span>
+                <CalendarClock />
+                <b>Havuz zaman yönetimi</b>
+                <small>
+                  Yalnızca Common Core'a geçmemiş havuz öğrencilerine uygulanır.
+                </small>
+              </span>
+              <strong>{piscine?.active ? 'ÇALIŞIYOR' : 'DURDURULDU'}</strong>
+            </header>
+            <div className="piscine-control-body">
+              <div className="piscine-control-stats">
+                <span>
+                  <small>HAVUZ ÖĞRENCİSİ</small>
+                  <strong>{piscine?.poolStudentCount ?? 0}</strong>
+                </span>
+                <span>
+                  <small>BAŞLANGIÇ SÜRESİ</small>
+                  <strong>{piscine?.durationDays ? `${piscine.durationDays} gün` : '—'}</strong>
+                </span>
+                <span>
+                  <small>BİTİŞ</small>
+                  <strong>
+                    {piscine?.active && piscine.endsAt
+                      ? new Intl.DateTimeFormat('tr-TR', {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        }).format(new Date(piscine.endsAt))
+                      : 'Sonsuz'}
+                  </strong>
+                </span>
+              </div>
+              <div className="piscine-control-actions">
+                <label>
+                  <span>Süre (gün)</span>
+                  <input
+                    min="1"
+                    max="3650"
+                    step="1"
+                    inputMode="numeric"
+                    value={poolDays}
+                    onChange={(event) => setPoolDays(event.target.value)}
+                    placeholder="Örn. 26"
+                    type="number"
+                  />
+                </label>
+                <Button
+                  disabled={poolOperation !== null}
+                  onClick={startPiscine}
+                  variant="outline"
+                >
+                  {poolOperation === 'start' ? <Spinner /> : <Play />}
+                  {piscine?.active ? 'Yeni havuz başlat' : 'Havuz başlat'}
+                </Button>
+                <Button
+                  className="piscine-stop-action"
+                  disabled={poolOperation !== null || !piscine?.active}
+                  onClick={stopPiscine}
+                  variant="outline"
+                >
+                  {poolOperation === 'stop' ? <Spinner /> : <Square />}
+                  Havuz durdur
+                </Button>
+              </div>
+              <p>
+                Yeni havuz başlatmak yalnızca havuz öğrencilerinin proje
+                kayıtlarını, teslimlerini, değerlendirmelerini ve notlarını
+                temizler. Common Core verileri korunur.
+              </p>
+            </div>
+          </section>
           <div className="users-grid">
             <section className="user-list" aria-label="Kayıtlı kullanıcılar">
               <div className="user-list-title">
@@ -403,6 +592,17 @@ export default function UsersPage() {
                           ? 'Common Core açık'
                           : 'Common Core kilitli'}
                       </small>
+                      {!user.cursusAccess ? (
+                        <small
+                          className={`user-piscine-time${user.piscineTimer.expired ? ' expired' : ''}`}
+                        >
+                          {user.piscineTimer.expired
+                            ? 'Havuz süresi doldu'
+                            : user.piscineTimer.running
+                              ? `${user.piscineTimer.remainingDays} gün kaldı${user.piscineTimer.extraDays ? ` · fark ${user.piscineTimer.extraDays > 0 ? '+' : ''}${user.piscineTimer.extraDays} gün` : ''}`
+                              : 'Havuz süresi sonsuz'}
+                        </small>
+                      ) : null}
                     </div>
                     <Badge variant="outline">
                       {user.role === 'owner' ? <ShieldCheck /> : <UserRound />}
@@ -468,6 +668,33 @@ export default function UsersPage() {
                           ? 'ADMIN etiketini kaldır'
                           : 'ADMIN etiketi ver'}
                       </Button>
+                      {!user.cursusAccess ? (
+                        <div className="piscine-day-control">
+                          <label htmlFor={`pool-days-${user.id}`}>
+                            Gün ekle / eksilt
+                          </label>
+                          <input
+                            id={`pool-days-${user.id}`}
+                            type="number"
+                            step="1"
+                            placeholder="+5 / -2"
+                            disabled={!piscine?.active || poolOperation !== null}
+                            value={dayChanges[user.id] ?? ''}
+                            onChange={(event) => setDayChanges((current) => ({
+                              ...current,
+                              [user.id]: event.target.value,
+                            }))}
+                          />
+                          <Button
+                            disabled={!piscine?.active || poolOperation !== null}
+                            onClick={() => changeUserDays(user)}
+                            variant="outline"
+                          >
+                            {poolOperation === `days:${user.id}` ? <Spinner /> : <ListPlus />}
+                            Uygula
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   </article>
                 ))

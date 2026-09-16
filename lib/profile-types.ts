@@ -2,6 +2,7 @@ import type { AutomatedEvaluationResult } from './evaluator-types';
 import type { Rubric, Scope } from './project-reviews';
 import type { Experience } from './experience';
 import type { ProfileTheme } from './profile-appearance';
+import type { PiscineTimer } from './server/piscine-clock';
 export type PublicProfile = {
   id: string;
   username: string;
@@ -15,6 +16,7 @@ export type PublicProfile = {
   profileAdmin: boolean;
   level?: number;
   xp?: number;
+  piscineTimer: PiscineTimer;
 };
 export type Enrollment = {
   scope: Scope;
@@ -94,6 +96,9 @@ export type EvaluationHistoryItem = {
   created_at: string;
   completed_at: string | null;
   sessionId: string | null;
+  reviewerComment: string | null;
+  studentComment: string | null;
+  feedbackRating: number | null;
 };
 export type EvaluationRequestSummary = {
   id: string;

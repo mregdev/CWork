@@ -2,6 +2,7 @@ import { getActualSessionUser } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { projectInfo } from '@/lib/project-reviews';
 import { jsonError } from '@/lib/server/responses';
+import { piscineTimer, readPiscineClock } from '@/lib/server/piscine-clock';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,11 +19,12 @@ export async function GET(request: Request) {
     return Response.json({
       adminViewMode: 'student',
       users: [],
+      piscine: null,
       evaluationSessions: [],
     });
   }
   const db = getDb();
-  const [users, enrollments, evaluationSessions] = await Promise.all([
+  const [users, enrollments, evaluationSessions, clock, adjustmentRows] = await Promise.all([
     db
       .prepare(
         `SELECT id, username, display_name AS displayName, role,
@@ -31,7 +33,17 @@ export async function GET(request: Request) {
        EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'cursus' AND p.item_id = 'm0' AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess
        FROM users ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, display_name`,
       )
-      .all<{ id: string }>(),
+      .all<{
+        id: string;
+        username: string;
+        displayName: string;
+        role: 'owner' | 'member';
+        profileStaff: number | boolean;
+        profileAdmin: number | boolean;
+        createdAt: string;
+        piscineComplete: number | boolean;
+        cursusAccess: number | boolean;
+      }>(),
     db
       .prepare(`SELECT user_id AS userId, scope, item_id AS itemId, created_at AS createdAt
       FROM project_enrollments ORDER BY created_at DESC, item_id`)
@@ -52,19 +64,42 @@ export async function GET(request: Request) {
         ownerId: string; username: string; displayName: string;
         reviewerUsername: string | null; reviewerName: string | null;
       }>(),
+    readPiscineClock(),
+    db
+      .prepare('SELECT user_id AS userId, extra_days AS extraDays FROM piscine_time_adjustments')
+      .all<{ userId: string; extraDays: number }>(),
   ]);
-  const managedUsers = users.results.map((user) => ({
-    ...user,
-    enrollments: enrollments.results
-      .filter((item) => item.userId === user.id)
-      .map((item) => ({
-        ...item,
-        title: projectInfo(item.scope, item.itemId)?.title ?? item.itemId,
-      })),
-  }));
+  const adjustments = new Map(
+    adjustmentRows.results.map((row) => [row.userId, Number(row.extraDays)]),
+  );
+  const managedUsers = users.results.map((user) => {
+    const cursusAccess = Boolean(user.cursusAccess);
+    return {
+      ...user,
+      cursusAccess,
+      piscineTimer: piscineTimer(
+        cursusAccess,
+        clock,
+        adjustments.get(user.id) ?? 0,
+      ),
+      enrollments: enrollments.results
+        .filter((item) => item.userId === user.id)
+        .map((item) => ({
+          ...item,
+          title: projectInfo(item.scope, item.itemId)?.title ?? item.itemId,
+        })),
+    };
+  });
   return Response.json({
     adminViewMode: 'admin',
     users: managedUsers,
+    piscine: {
+      active: Boolean(clock.active),
+      startedAt: clock.startedAt,
+      endsAt: clock.endsAt,
+      durationDays: clock.durationDays,
+      poolStudentCount: managedUsers.filter((user) => !user.cursusAccess).length,
+    },
     evaluationSessions: evaluationSessions.results.map((item) => ({
       ...item,
       title: projectInfo(item.scope, item.itemId)?.title ?? item.itemId,
