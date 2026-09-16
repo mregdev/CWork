@@ -479,10 +479,15 @@ export function ProfileScreen({ username }: { username: string }) {
     piscineClockLow && (piscineTimer.remainingDays ?? 0) <= 1;
   const piscineClockStopped =
     !hasCursusAccess && !piscineTimer.running && !piscineTimer.expired;
+  const piscineElapsedRatio = piscineTimer.running
+    ? 1 - piscineRemainingRatio
+    : piscineClockStopped
+      ? 1
+      : 0;
   const piscineClockStyle = {
     '--piscine-clock-progress': `${Math.max(
-      piscineTimer.running ? 5 : 360,
-      piscineRemainingRatio * 360,
+      0,
+      Math.min(360, piscineElapsedRatio * 360),
     )}deg`,
   } as CSSProperties;
   const enrolled = data.enrollments.filter((e) => e.scope === scope);
@@ -692,7 +697,7 @@ export function ProfileScreen({ username }: { username: string }) {
                 hasCursusAccess
                   ? 'Common Core temposu'
                   : piscineTimer.running
-                  ? `Havuz süresinin yüzde ${Math.round(piscineRemainingRatio * 100)} kadarlık kısmı kaldı`
+                  ? `Havuz süresinin yüzde ${Math.round(piscineElapsedRatio * 100)} kadarlık kısmı tamamlandı`
                   : 'Havuz durduruldu, süre sonsuz'
               }
               className="profile42-blackhole"
