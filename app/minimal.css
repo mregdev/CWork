@@ -1806,6 +1806,18 @@ body {
   min-height: 0;
   padding: 18px;
 }
+.project-score-card.passed {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--foreground);
+}
+.project-score-card.passed .project-result-summary {
+  margin: 0 0 14px;
+  padding: 18px;
+  border: 1px solid #45a557;
+  background: #3d984d;
+  color: #fff;
+}
 .project-score-card.waiting {
   border-color: #343a46;
   background: var(--card);
@@ -1838,8 +1850,8 @@ body {
   font: 12px var(--font-geist-mono);
 }
 .project-score-card.passed .project-effort {
-  border-color: #ffffff36;
-  color: #ffffffd1;
+  border-color: var(--border);
+  color: var(--muted-foreground);
 }
 .project-score-card.revision .project-effort {
   border-color: var(--border);
@@ -1906,6 +1918,16 @@ body {
   color: #38bde4;
   font-size: 11px;
 }
+.project-score-card.passed > a { border-top-color: var(--border); color: var(--primary); }
+.project-score-card .project-evaluation-metrics { display: grid; grid-template-columns: 1fr; margin-top: 14px; border: 1px solid var(--border); background: transparent; }
+.project-evaluation-metrics > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--border); background: var(--panel-deep); }
+.project-evaluation-metrics > div:last-child { border-bottom: 0; }
+.project-evaluation-metrics dt { color: var(--muted-foreground); font: 8px var(--font-geist-mono), monospace; letter-spacing: .07em; }
+.project-evaluation-metrics dd { color: var(--primary); font: 700 11px var(--font-geist-mono), monospace; }
+.project-score-card.passed .project-evaluation-metrics > div { background: var(--panel-deep); color: var(--foreground); }
+.project-score-card.passed .project-evaluation-metrics dt { color: var(--muted-foreground); }
+.project-completed-status { display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--passed); background: color-mix(in srgb, var(--passed) 8%, var(--card)); color: var(--passed); font-size: 12px; font-weight: 650; }
+.project-completed-status svg { width: 17px; }
 .project-enroll-action {
   width: 100%;
   min-height: 40px;
@@ -3987,11 +4009,6 @@ body {
 .embedded-evaluation-heading > b svg { width: 15px; }
 .embedded-evaluation-session .evaluation-intra-layout { grid-template-columns: 1fr; padding: 0; }
 .embedded-evaluation-session .evaluation-detail-panel { border: 0; }
-.embedded-evaluation-scores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--border); }
-.embedded-evaluation-scores > div { display: grid; gap: 5px; padding: 12px 16px; border-right: 1px solid var(--border); }
-.embedded-evaluation-scores > div:last-child { border-right: 0; }
-.embedded-evaluation-scores dt { color: var(--muted-foreground); font: 9px var(--font-geist-mono), monospace; letter-spacing: .07em; }
-.embedded-evaluation-scores dd { color: var(--primary); font: 700 13px var(--font-geist-mono), monospace; }
 .evaluation-session-state.embedded { min-height: 180px; margin-top: 16px; border: 1px solid var(--border); background: var(--card); }
 .evaluation-session-header { position: relative; margin-top: 20px; padding: 26px 28px; border: 1px solid var(--border); background: var(--card); }
 .evaluation-intra-card > .evaluation-session-header { margin-top: 0; border: 0; border-bottom: 1px solid var(--border); }
@@ -4222,9 +4239,6 @@ body {
   .evaluation-criterion-row { grid-template-columns: 26px minmax(0, 1fr); gap: 10px; padding-inline: 8px; }
   .evaluation-criterion-marker { width: 24px; height: 24px; }
   .evaluation-criterion-points { grid-column: 2; justify-self: start; }
-  .embedded-evaluation-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .embedded-evaluation-scores > div:nth-child(2) { border-right: 0; }
-  .embedded-evaluation-scores > div:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
 }
 
 /* The student directory is the ranking page. Keep it edge-to-edge so the

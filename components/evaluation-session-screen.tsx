@@ -28,14 +28,25 @@ export type SessionData = {
   review: PeerReview;
 };
 
+export type EvaluationSessionSummary = {
+  automatedScore: number | null;
+  peerScore: number | null;
+  finalScore: number | null;
+  checkedCriteria: number;
+  totalCriteria: number;
+  completed: boolean;
+};
+
 export function EvaluationSessionScreen({
   id,
   embedded = false,
   onUpdated,
+  onSummary,
 }: {
   id: string;
   embedded?: boolean;
   onUpdated?: () => void;
+  onSummary?: (summary: EvaluationSessionSummary | null) => void;
 }) {
   const [data, setData] = useState<SessionData | null>(null);
   const [error, setError] = useState('');
@@ -59,6 +70,24 @@ export function EvaluationSessionScreen({
     });
     return () => cancelAnimationFrame(frame);
   }, [data, embedded, id]);
+  useEffect(() => {
+    if (!data) {
+      onSummary?.(null);
+      return;
+    }
+    const completed = data.review.status === 'completed' &&
+      (Boolean(data.review.feedback_at) || data.review.decisionFinalized);
+    onSummary?.({
+      automatedScore: data.session.automatedScore,
+      peerScore: completed ? data.review.score : null,
+      finalScore: completed ? data.session.finalScore : null,
+      checkedCriteria: data.review.rubric.criteria.filter(
+        (criterion) => data.review.answers?.[criterion.id],
+      ).length,
+      totalCriteria: data.review.rubric.criteria.length,
+      completed,
+    });
+  }, [data, onSummary]);
 
   if (!data) {
     const state = <main className={`evaluation-session-state${embedded ? ' embedded' : ''}`}>
@@ -92,12 +121,6 @@ export function EvaluationSessionScreen({
           <b className={conversationCompleted ? 'completed' : 'active'}>{adminReadOnly ? <LockKeyhole /> : conversationCompleted ? <Check /> : <Clock3 />}{adminReadOnly ? 'ADMIN · SALT OKUNUR' : conversationCompleted ? 'Tamamlandı' : reviewSubmitted ? 'Proje sahibinin yanıtı bekleniyor' : 'Değerlendirme sürüyor'}</b>
         </header>}
         {adminReadOnly ? <output className="admin-readonly-notice"><Eye aria-hidden="true" /> Bu oturumu yönetici olarak salt okunur görüntülüyorsun; puan, kutu ve yorum değiştirilemez.</output> : null}
-        {embedded && (revealScores || adminReadOnly) ? <dl className="embedded-evaluation-scores">
-          <div><dt>SİSTEM PUANI</dt><dd>{data.session.automatedScore ?? '—'}/100</dd></div>
-          <div><dt>AKRAN PUANI</dt><dd>{revealScores ? data.review.score ?? '—' : '—'}/100</dd></div>
-          <div><dt>NİHAİ SONUÇ</dt><dd>{revealScores ? data.session.finalScore ?? '—' : '—'}/100</dd></div>
-          <div><dt>KONTROL</dt><dd>{revealScores ? `${checkedCriteria}/${data.review.rubric.criteria.length}` : 'Bekleniyor'}</dd></div>
-        </dl> : null}
         <div className="evaluation-intra-layout">
           {!embedded ? <aside className="evaluation-project-summary">
             <div className={`evaluation-result-tile ${data.session.finalOutcome ?? 'waiting'}`}>

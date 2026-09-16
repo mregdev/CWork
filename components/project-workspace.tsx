@@ -15,7 +15,10 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { ProjectHistoryPanel } from '@/components/project-history-panel';
-import { EvaluationSessionScreen } from '@/components/evaluation-session-screen';
+import {
+  EvaluationSessionScreen,
+  type EvaluationSessionSummary,
+} from '@/components/evaluation-session-screen';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -90,6 +93,7 @@ export function ProjectWorkspace({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [evaluationSummary, setEvaluationSummary] = useState<EvaluationSessionSummary | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -245,6 +249,14 @@ export function ProjectWorkspace({
     () => setReloadKey((value) => value + 1),
     [],
   );
+  const updateEvaluationSummary = useCallback(
+    (summary: EvaluationSessionSummary | null) => setEvaluationSummary(summary),
+    [],
+  );
+  useEffect(() => {
+    if (!embeddedEvaluationId) setEvaluationSummary(null);
+  }, [embeddedEvaluationId]);
+  const projectCompleted = outcome === 'passed' && !enrollment && !awaitingPeer;
 
   async function enroll() {
     if (viewingAnother || !project || busy || enrollment || enrollmentLocked) return;
@@ -471,6 +483,14 @@ export function ProjectWorkspace({
                 Projeden çık
               </Button>
             ) : null}
+            {evaluationSummary?.completed ? (
+              <dl className="project-evaluation-metrics">
+                <div><dt>SİSTEM PUANI</dt><dd>{evaluationSummary.automatedScore ?? '—'}/100</dd></div>
+                <div><dt>AKRAN PUANI</dt><dd>{evaluationSummary.peerScore ?? '—'}/100</dd></div>
+                <div><dt>NİHAİ SONUÇ</dt><dd>{evaluationSummary.finalScore ?? '—'}/100</dd></div>
+                <div><dt>KONTROL</dt><dd>{evaluationSummary.checkedCriteria}/{evaluationSummary.totalCriteria}</dd></div>
+              </dl>
+            ) : null}
             {error ? (
               <small className="project-enroll-error" role="alert">
                 {error}
@@ -492,6 +512,7 @@ export function ProjectWorkspace({
                 {viewingAnother && awaitingPeer ? 'Değerlendirme bekliyor' : stateLabels[displayStatus]}
               </Badge> : null}
             </header>
+            {projectCompleted ? <div className="project-completed-status"><Check /> Bu proje tamamlandı.</div> : null}
             <div className="project-private-strip">
               <strong>@{viewingAnother ? viewedProject!.profile.username : user.username}</strong>
               <span>
@@ -542,6 +563,7 @@ export function ProjectWorkspace({
                 id={embeddedEvaluationId}
                 embedded
                 onUpdated={refreshWorkspace}
+                onSummary={updateEvaluationSummary}
               />
             ) : null}
             {viewingAnother ? (
@@ -550,7 +572,7 @@ export function ProjectWorkspace({
                 <strong>Öğrencinin proje kaydı ve değerlendirme geçmişi</strong>
                 <p>Bu görünümden kayıt, teslim, retry veya değerlendirme işlemi yapılamaz.</p>
               </div>
-            ) : (
+            ) : projectCompleted ? null : (
             <div className={`project-submit-panel ${!canSubmit ? 'disabled' : ''}`}>
               <div>
                 <span className="section-kicker">PROJECT SUBMISSION</span>
@@ -563,10 +585,6 @@ export function ProjectWorkspace({
               {project.status === 'locked' || project.status === 'queued' ? (
                 <p className="project-submit-notice">
                   Önceki C modülü tamamlandığında teslim açılır.
-                </p>
-              ) : project.status === 'passed' && !enrollment ? (
-                <p className="project-submit-notice passed">
-                  <Check /> Bu proje tamamlandı.
                 </p>
               ) : !project.automated ? (
                 <p className="project-submit-notice">
