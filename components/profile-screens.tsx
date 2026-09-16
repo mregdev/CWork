@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { MemberAvatar } from '@/components/member-avatar';
 import { AppShell } from '@/components/app-shell';
 import { SubmissionArchive } from '@/components/submission-archive';
+import { EvaluationCriterionRow } from '@/components/evaluation-criterion-row';
 import { evaluationLabel } from '@/lib/evaluation-label';
 import {
   Select,
@@ -43,7 +44,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Progress } from '@/components/ui/progress';
 import { ApiError, requestJson } from '@/lib/client-api';
-import { projectHref, type Scope } from '@/lib/project-reviews';
+import { projectEvaluationHref, projectHref, type Scope } from '@/lib/project-reviews';
 import type {
   PublicProfile,
   ProfileData,
@@ -108,15 +109,19 @@ function date(value: string) {
 
 function relativeAge(value: string) {
   const elapsed = Math.max(0, Date.now() - new Date(value).getTime());
+  const minutes = Math.floor(elapsed / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+  const hours = Math.floor(elapsed / 3_600_000);
+  if (hours < 24) return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
   const days = Math.floor(elapsed / 86_400_000);
-  if (days < 1) return 'today';
-  if (days === 1) return 'a day ago';
+  if (days === 1) return '1 day ago';
   if (days < 30) return `${days} days ago`;
   const months = Math.floor(days / 30);
-  if (months === 1) return 'a month ago';
+  if (months === 1) return '1 month ago';
   if (months < 12) return `${months} months ago`;
   const years = Math.floor(days / 365);
-  return years === 1 ? 'a year ago' : `${years} years ago`;
+  return years === 1 ? '1 year ago' : `${years} years ago`;
 }
 
 const multiBonusProjects = new Set([
@@ -469,7 +474,7 @@ export function ProfileScreen({ username }: { username: string }) {
       label: `${item.displayName} · ${item.title}`,
       detail: 'Akran değerlendirmesi bekliyor',
       href: item.sessionId
-        ? `/evaluations/${encodeURIComponent(item.sessionId)}`
+        ? projectEvaluationHref(item.username, item.scope, item.item_id, item.sessionId)
         : projectHref(item.username, item.scope, item.item_id) +
           '#review-' +
           item.id,
@@ -501,7 +506,10 @@ export function ProfileScreen({ username }: { username: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'claim' }),
       });
-      router.push(`/evaluations/${encodeURIComponent(id)}`);
+      const item = data.evaluationRequests.find((request) => request.id === id);
+      router.push(item
+        ? projectEvaluationHref(item.username, item.scope, item.itemId, item.id)
+        : `/evaluations/${encodeURIComponent(id)}`);
     } finally {
       setClaiming(null);
     }
@@ -804,7 +812,12 @@ export function ProfileScreen({ username }: { username: string }) {
                   <Link
                     href={
                       item.sessionId
-                        ? `/evaluations/${encodeURIComponent(item.sessionId)}`
+                        ? projectEvaluationHref(
+                            item.direction === 'received' ? data.profile.username : item.username,
+                            item.scope,
+                            item.item_id,
+                            item.sessionId,
+                          )
                         : projectHref(
                             item.direction === 'received'
                               ? data.profile.username
@@ -1572,7 +1585,7 @@ export function ProjectScreen({
                           className="evaluation-project-link"
                           href={
                             review.sessionId
-                              ? `/evaluations/${encodeURIComponent(review.sessionId)}`
+                              ? projectEvaluationHref(data.profile.username, scope, projectId, review.sessionId)
                               : '/evaluations'
                           }
                         >
@@ -1586,12 +1599,9 @@ export function ProjectScreen({
                           {(review.feedback_at || review.decisionFinalized || data.viewerRole === 'owner') && review.rubric.criteria.length ? (
                             <details className="automatic-details">
                               <summary>İşaretlenen kontrol maddeleri</summary>
-                              {review.rubric.criteria.map((criterion) => (
-                                <p key={criterion.id}>
-                                  {review.answers?.[criterion.id] ? '✓' : '—'}{' '}
-                                  {criterion.label}
-                                </p>
-                              ))}
+                              <div className="evaluation-readonly-checks">
+                                {review.rubric.criteria.map((criterion) => <EvaluationCriterionRow key={criterion.id} criterion={criterion} checked={Boolean(review.answers?.[criterion.id])} />)}
+                              </div>
                             </details>
                           ) : null}
                           <div className="peer-comment">

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Eye, FileText, Square } from 'lucide-react';
+import { ArrowLeft, Eye, FileText } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
+import { EvaluationCriterionRow } from '@/components/evaluation-criterion-row';
 import { Spinner } from '@/components/ui/spinner';
 import { requestJson } from '@/lib/client-api';
 import type { Rubric } from '@/lib/project-reviews';
@@ -43,11 +44,7 @@ export function AdminEvaluationTemplateScreen({ scope, projectId }: { scope: str
           <strong>100 puan</strong>
         </header>
         <div className="evaluation-readonly-checks">
-          {data.rubric.criteria.map((criterion) => <p key={criterion.id}>
-            <Square aria-hidden="true" />
-            <span>{criterion.label}</span>
-            <small>{criterion.points} puan</small>
-          </p>)}
+          {data.rubric.criteria.map((criterion) => <EvaluationCriterionRow key={criterion.id} criterion={criterion} checked={null} />)}
         </div>
         {data.project.subjectUrl ? <a className="evaluation-template-subject" href={data.project.subjectUrl} target="_blank" rel="noreferrer">Subject PDF’ini aç</a> : null}
       </section>

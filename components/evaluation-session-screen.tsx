@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowLeft, Check, ChevronDown, Clock3, ExternalLink, Eye, GitBranch, LockKeyhole, MessageSquare } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { MemberAvatar } from '@/components/member-avatar';
+import { EvaluationCriterionRow } from '@/components/evaluation-criterion-row';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { ReviewForm } from '@/components/profile-screens';
@@ -12,7 +13,7 @@ import { SubmissionArchive } from '@/components/submission-archive';
 import { requestJson } from '@/lib/client-api';
 import type { PeerReview } from '@/lib/profile-types';
 
-type SessionData = {
+export type SessionData = {
   viewerId: string;
   viewerRole: 'owner' | 'member';
   session: {
@@ -27,11 +28,22 @@ type SessionData = {
   review: PeerReview;
 };
 
-export function EvaluationSessionScreen({ id }: { id: string }) {
+export function EvaluationSessionScreen({
+  id,
+  embedded = false,
+  onUpdated,
+}: {
+  id: string;
+  embedded?: boolean;
+  onUpdated?: () => void;
+}) {
   const [data, setData] = useState<SessionData | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const reload = useCallback(() => setRevision((value) => value + 1), []);
+  const reload = useCallback(() => {
+    setRevision((value) => value + 1);
+    onUpdated?.();
+  }, [onUpdated]);
   useEffect(() => {
     const controller = new AbortController();
     requestJson<SessionData>('/api/evaluation-requests/' + encodeURIComponent(id), {
@@ -40,12 +52,22 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
       .catch((reason) => setError(reason instanceof Error ? reason.message : 'Değerlendirme oturumu açılamadı.'));
     return () => controller.abort();
   }, [id, revision]);
+  useEffect(() => {
+    if (!embedded || !data || window.location.hash !== `#evaluation-${id}`) return;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(`evaluation-${id}`)?.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data, embedded, id]);
 
-  if (!data) return <AppShell><main className="evaluation-session-state">
+  if (!data) {
+    const state = <main className={`evaluation-session-state${embedded ? ' embedded' : ''}`}>
     <LockKeyhole />
     <h1>{error || 'Özel değerlendirme oturumu hazırlanıyor'}</h1>
     {error ? <><p>Bu sayfa yalnızca proje sahibi ve değerlendirmeyi üstlenen öğrenciye açıktır.</p><Button onClick={reload}>Tekrar dene</Button></> : <Spinner />}
-  </main></AppShell>;
+    </main>;
+    return embedded ? state : <AppShell>{state}</AppShell>;
+  }
 
   const adminReadOnly = data.viewerRole === 'owner';
   const reviewer = !adminReadOnly && data.viewerId === data.session.reviewerId;
@@ -59,19 +81,25 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
   const repositoryHref = data.session.repositoryUrl && data.session.commitSha
     ? `${data.session.repositoryUrl}/commit/${data.session.commitSha}`
     : data.session.repositoryUrl;
-  return <AppShell>
-    <main className="evaluation-session-page">
-      <Link className="profile-back" href="/evaluations"><ArrowLeft /> Değerlendirmelere dön</Link>
-      <section className="evaluation-intra-card">
-        <header className="evaluation-session-header">
+  const content = <section id={`evaluation-${data.session.id}`} className={`evaluation-intra-card${embedded ? ' embedded-evaluation-session' : ''}`}>
+        {embedded ? <header className="embedded-evaluation-heading">
+          <span><small>PEER EVALUATION</small><strong>Akran değerlendirmesi</strong></span>
+          <b className={conversationCompleted ? 'completed' : 'active'}>{conversationCompleted ? <Check /> : <Clock3 />}{conversationCompleted ? 'Tamamlandı' : reviewSubmitted ? 'Yanıt bekleniyor' : 'Değerlendirme sürüyor'}</b>
+        </header> : <header className="evaluation-session-header">
           <span className="section-kicker">PRIVATE EVALUATION / {data.session.scope.toUpperCase()}</span>
           <h1>{data.session.title}</h1>
           <p>Özel akran değerlendirmesi · yalnızca katılımcılar ve yönetici erişebilir.</p>
           <b className={conversationCompleted ? 'completed' : 'active'}>{adminReadOnly ? <LockKeyhole /> : conversationCompleted ? <Check /> : <Clock3 />}{adminReadOnly ? 'ADMIN · SALT OKUNUR' : conversationCompleted ? 'Tamamlandı' : reviewSubmitted ? 'Proje sahibinin yanıtı bekleniyor' : 'Değerlendirme sürüyor'}</b>
-        </header>
+        </header>}
         {adminReadOnly ? <output className="admin-readonly-notice"><Eye aria-hidden="true" /> Bu oturumu yönetici olarak salt okunur görüntülüyorsun; puan, kutu ve yorum değiştirilemez.</output> : null}
+        {embedded && (revealScores || adminReadOnly) ? <dl className="embedded-evaluation-scores">
+          <div><dt>SİSTEM PUANI</dt><dd>{data.session.automatedScore ?? '—'}/100</dd></div>
+          <div><dt>AKRAN PUANI</dt><dd>{revealScores ? data.review.score ?? '—' : '—'}/100</dd></div>
+          <div><dt>NİHAİ SONUÇ</dt><dd>{revealScores ? data.session.finalScore ?? '—' : '—'}/100</dd></div>
+          <div><dt>KONTROL</dt><dd>{revealScores ? `${checkedCriteria}/${data.review.rubric.criteria.length}` : 'Bekleniyor'}</dd></div>
+        </dl> : null}
         <div className="evaluation-intra-layout">
-          <aside className="evaluation-project-summary">
+          {!embedded ? <aside className="evaluation-project-summary">
             <div className={`evaluation-result-tile ${data.session.finalOutcome ?? 'waiting'}`}>
               <span>{data.session.finalOutcome === 'passed' ? <><Check /> SUCCESS</> : data.session.finalOutcome === 'revision' ? '× RETRY' : <><Clock3 /> WAITING</>}</span>
               <strong>{revealScores ? data.session.finalScore ?? '—' : '—'}<small>/100</small></strong>
@@ -79,11 +107,11 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
             </div>
             <dl>
               <div><dt>PROJE</dt><dd>{data.session.title}</dd></div>
+              {data.session.automatedScore !== null ? <div><dt>SİSTEM PUANI</dt><dd>{data.session.automatedScore}/100</dd></div> : null}
               <div><dt>AKRAN PUANI</dt><dd>{revealScores ? data.review.score ?? '—' : '—'}/100</dd></div>
-              {adminReadOnly && data.session.automatedScore !== null ? <div><dt>TEST MOTORU</dt><dd>{data.session.automatedScore}/100</dd></div> : null}
               <div><dt>KONTROL</dt><dd>{revealScores ? `${checkedCriteria}/${data.review.rubric.criteria.length}` : 'Bekleniyor'}</dd></div>
             </dl>
-          </aside>
+          </aside> : null}
 
           <article className="evaluation-detail-panel">
             <section className="evaluation-team-section">
@@ -129,7 +157,7 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
                 <div className="evaluation-waiting"><Clock3 /><h2>Değerlendirici formu dolduruyor</h2><p>Sonuç gönderildiğinde puan ve açıklama burada görünecek.</p></div> : <>
                   {revealScores ? <details className="evaluation-checklist-details">
                     <summary><span>Evaluation kontrol listesi</span><b>{checkedCriteria}/{data.review.rubric.criteria.length} · {data.review.score ?? '—'}/100</b><ChevronDown /></summary>
-                    <div className="evaluation-readonly-checks">{data.review.rubric.criteria.map((criterion) => <p key={criterion.id}><b>{data.review.answers?.[criterion.id] ? '✓' : '×'}</b><span>{criterion.label}</span><small>{criterion.points} puan</small></p>)}</div>
+                    <div className="evaluation-readonly-checks">{data.review.rubric.criteria.map((criterion) => <EvaluationCriterionRow key={criterion.id} criterion={criterion} checked={Boolean(data.review.answers?.[criterion.id])} />)}</div>
                   </details> : <div className="evaluation-waiting compact"><Clock3 /><h2>Not henüz açıklanmadı</h2><p>Proje sahibi de görüşme mesajını gönderdikten sonra bütün notlar görünecek.</p></div>}
                 </>}
             </section>
@@ -137,7 +165,12 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
             {adminReadOnly ? <details className="evaluation-admin-archive"><summary><LockKeyhole /> Teslim anındaki kod arşivini aç <ChevronDown /></summary><SubmissionArchive id={data.session.evaluationId} admin /></details> : null}
           </article>
         </div>
-      </section>
+      </section>;
+  if (embedded) return content;
+  return <AppShell>
+    <main className="evaluation-session-page">
+      <Link className="profile-back" href="/evaluations"><ArrowLeft /> Değerlendirmelere dön</Link>
+      {content}
     </main>
   </AppShell>;
 }

@@ -52,7 +52,7 @@ import type {
 } from '@/lib/evaluator-types';
 import type { Experience } from '@/lib/experience';
 import { ApiError, requestJson } from '@/lib/client-api';
-import { projectHref } from '@/lib/project-reviews';
+import { projectEvaluationHref, projectHref } from '@/lib/project-reviews';
 import type { Enrollment, EvaluationHistoryItem, EvaluationRequestSummary } from '@/lib/profile-types';
 
 type SessionUser = {
@@ -194,28 +194,19 @@ function PiscineTrack({
           const revealed = isRevealed(module);
           return (
             <div className="piscine-track-step" key={module.id}>
-              {revealed ? (
-                <Link
-                  className={`piscine-node piscine-node-static status-${module.status}`}
-                  href={`/projects/piscine/${encodeURIComponent(module.id)}`}
-                  aria-label={`${module.title} proje ayrıntılarını aç`}
-                >
-                  <span className="piscine-node-top">
-                    <strong>{module.title}</strong>
-                    {track === 'shell' ? <TerminalSquare /> : <Code2 />}
-                  </span>
-                  <span>
-                    {module.completed} / {module.total} egzersiz
-                  </span>
-                </Link>
-              ) : (
-                <div
-                  className="piscine-node piscine-node-static piscine-node-concealed"
-                  aria-label="Kilitli proje"
-                >
-                  <Lock aria-hidden="true" />
-                </div>
-              )}
+              <Link
+                className={`piscine-node piscine-node-static status-${module.status}${revealed ? '' : ' piscine-node-concealed'}`}
+                href={`/projects/piscine/${encodeURIComponent(module.id)}`}
+                aria-label={`${module.title} proje ayrıntılarını aç${revealed ? '' : ' · kayıt kilitli'}`}
+              >
+                <span className="piscine-node-top">
+                  <strong>{module.title}</strong>
+                  {revealed ? (track === 'shell' ? <TerminalSquare /> : <Code2 />) : <Lock aria-hidden="true" />}
+                </span>
+                <span>
+                  {revealed ? `${module.completed} / ${module.total} egzersiz` : `${module.total} egzersiz · kilitli`}
+                </span>
+              </Link>
               {index < items.length - 1 ? (
                 <ArrowRight className="track-arrow" aria-hidden="true" />
               ) : null}
@@ -244,8 +235,8 @@ function PiscineRoadmap({
           <span className="section-kicker">BOOTCAMP / C LANGUAGE</span>
           <h1 id="piscine-title">C Havuzu</h1>
           <p>
-            Açılmamış projeler kimliği gizlenmiş kilitli hücreler olarak
-            gösterilir.
+            Tüm projeleri ve subject içeriklerini inceleyebilirsin. Ön koşulu
+            tamamlanmayan projelerde kayıt ve teslim kapalıdır.
           </p>
         </div>
         <Link className="catalog-map-link" href="/projects">
@@ -269,10 +260,10 @@ function PiscineRoadmap({
       <div className="piscine-registration-callout">
         <span>
           <small>PROJECT DISCOVERY</small>
-          <strong>Yeni projelerin kimliği ilerledikçe açılır.</strong>
+          <strong>Projeleri önceden incele, sırası geldiğinde kayıt ol.</strong>
           <p>
-            Projeye kayıt olma ve teslim ekranına geçme işlemleri Projeler
-            sayfasındadır.
+            Kilitli projelerin subject dosyaları okunabilir; kayıt ve teslim
+            ancak ilerleme koşulları tamamlandığında açılır.
           </p>
         </span>
         <Link href="/projects">
@@ -668,7 +659,10 @@ export default function LearningWorkspace({
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'claim' }),
       });
-      router.push(`/evaluations/${encodeURIComponent(id)}`);
+      const item = data.evaluationRequests.find((request) => request.id === id);
+      router.push(item
+        ? projectEvaluationHref(item.username, item.scope, item.itemId, item.id)
+        : `/evaluations/${encodeURIComponent(id)}`);
     } catch (reason) {
       setLoadError(reason instanceof Error ? reason.message : 'Değerlendirme üstlenilemedi.');
       await reloadProgress();
@@ -1027,7 +1021,7 @@ export default function LearningWorkspace({
                 </article>
               ))}
               {data.evaluationRequests.filter((item) => item.status === 'claimed').map((item) => (
-                <Link className="claimed-evaluation-link" href={`/evaluations/${encodeURIComponent(item.id)}`} key={item.id}>
+                <Link className="claimed-evaluation-link" href={projectEvaluationHref(item.username, item.scope, item.itemId, item.id)} key={item.id}>
                   <strong>{item.title}</strong>
                   <span>{item.reviewStatus === 'completed' && !item.feedbackAt
                     ? item.ownerId === user.id
@@ -1059,7 +1053,12 @@ export default function LearningWorkspace({
                       className={`peer-history-row direction-${review.direction}`}
                       href={
                         review.sessionId
-                          ? `/evaluations/${encodeURIComponent(review.sessionId)}`
+                          ? projectEvaluationHref(
+                              review.direction === 'received' ? user.username : review.username,
+                              review.scope,
+                              review.item_id,
+                              review.sessionId,
+                            )
                           : projectHref(
                               review.direction === 'received'
                                 ? user.username

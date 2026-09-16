@@ -123,7 +123,7 @@ export function ProjectHistoryPanel({
                 <strong>Akran değerlendirmesi</strong>
                 {!reviews.length ? <span>Henüz değerlendirme yok.</span> : null}
                 {reviews.map((review) => {
-                  const conversationCompleted = Boolean(review.feedback_at);
+                  const conversationCompleted = Boolean(review.feedback_at || review.decisionFinalized);
                   const canSeeScore = data?.viewerRole === 'owner' || conversationCompleted;
                   const canOpenSession = Boolean(review.sessionId && data && (
                     data.viewerRole === 'owner' || data.viewerId === data.profile.id ||
@@ -141,7 +141,7 @@ export function ProjectHistoryPanel({
                         : `${review.score ?? '—'}/100`}</strong>
                     {review.reviewer_comment ? <p>{review.reviewer_comment}</p> : null}
                     {review.student_comment ? <p><b>Proje sahibinin mesajı:</b> {review.student_comment}</p> : null}
-                    {canOpenSession ? <Link href={`/evaluations/${encodeURIComponent(review.sessionId!)}`}>{review.status === 'completed' && !conversationCompleted && data && data.viewerId === data.profile.id ? 'Mesajını yaz ve değerlendirmeyi tamamla' : 'Değerlendirme oturumunu aç'}</Link> : null}
+                    {canOpenSession ? <Link href={`${data && data.viewerId === data.profile.id ? `/projects/${scope}/${encodeURIComponent(projectId)}` : `/profiles/${encodeURIComponent(username)}/projects/${scope}/${encodeURIComponent(projectId)}`}?evaluation=${encodeURIComponent(review.sessionId!)}#evaluation-${encodeURIComponent(review.sessionId!)}`}>{review.status === 'completed' && !conversationCompleted && data && data.viewerId === data.profile.id ? 'Mesajını yaz ve değerlendirmeyi tamamla' : 'Proje detayında değerlendirmeyi aç'}</Link> : null}
                   </article>;
                 })}
               </div>

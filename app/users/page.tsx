@@ -29,6 +29,7 @@ import {
   mainMilestones,
   piscineModules,
 } from '@/lib/curriculum-data';
+import { projectEvaluationHref } from '@/lib/project-reviews';
 
 type EnrollmentItem = {
   scope: 'piscine' | 'cursus';
@@ -610,7 +611,7 @@ export default function UsersPage() {
                       href={
                         session.status === 'open'
                           ? `/admin/evaluations/${session.scope}/${encodeURIComponent(session.itemId)}`
-                          : `/evaluations/${encodeURIComponent(session.id)}`
+                          : projectEvaluationHref(session.username, session.scope, session.itemId, session.id)
                       }
                     >
                       <Eye />{' '}

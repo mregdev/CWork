@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -10,10 +10,12 @@ import {
   ChevronRight,
   Clock3,
   GitBranch,
+  Lock,
   X,
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { ProjectHistoryPanel } from '@/components/project-history-panel';
+import { EvaluationSessionScreen } from '@/components/evaluation-session-screen';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -72,10 +74,12 @@ export function ProjectWorkspace({
   scope,
   projectId,
   profileUsername,
+  evaluationId,
 }: {
   scope: string;
   projectId: string;
   profileUsername?: string;
+  evaluationId?: string;
 }) {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -175,6 +179,18 @@ export function ProjectWorkspace({
         : data?.evaluationRequests
       )?.find((item) => item.evaluationId === latest.id) ?? null
     : null;
+  const projectEvaluationRequests = viewingAnother
+    ? viewedProject?.evaluationRequests ?? []
+    : data?.evaluationRequests.filter(
+        (item) => item.scope === 'piscine' && item.itemId === projectId,
+      ) ?? [];
+  const displayedEvaluationRequest = evaluationId
+    ? projectEvaluationRequests.find((item) => item.id === evaluationId) ?? evaluationRequest
+    : evaluationRequest;
+  const embeddedEvaluationId = displayedEvaluationRequest &&
+    ['claimed', 'completed'].includes(displayedEvaluationRequest.status)
+    ? displayedEvaluationRequest.id
+    : null;
   const historyRefreshToken = viewingAnother && viewedProject
     ? [
         ...viewedProject.marks.map((item) => `${item.id}:${item.outcome}:${item.combinedScore ?? ''}`),
@@ -222,9 +238,16 @@ export function ProjectWorkspace({
     : enrollment
       ? 'active'
       : project?.status ?? 'locked';
+  const enrollmentLocked = !['active', 'revision', 'passed'].includes(
+    project?.status ?? 'locked',
+  );
+  const refreshWorkspace = useCallback(
+    () => setReloadKey((value) => value + 1),
+    [],
+  );
 
   async function enroll() {
-    if (viewingAnother || !project || busy || enrollment) return;
+    if (viewingAnother || !project || busy || enrollment || enrollmentLocked) return;
     setBusy(true);
     setError('');
     try {
@@ -362,20 +385,6 @@ export function ProjectWorkspace({
         </div>
       </AppShell>
     );
-  if (!viewingAnother && !enrollment && !['active', 'revision', 'passed'].includes(project.status))
-    return (
-      <AppShell user={user}>
-        <div className="project-workspace-empty">
-          <span className="section-kicker">PROJECT LOCKED</span>
-          <h1>Bu proje henüz açılmadı.</h1>
-          <p>
-            Önceki projeyi tamamladığında proje ayrıntıları erişilebilir olacak.
-          </p>
-          <Link href="/projects">Projelere dön</Link>
-        </div>
-      </AppShell>
-    );
-
   const canSubmit =
     !viewingAnother &&
     Boolean(enrollment) &&
@@ -393,16 +402,20 @@ export function ProjectWorkspace({
         </Link>
         <div className="project-console">
           <aside className={`project-score-card ${outcome} ${enrollment ? 'enrolled' : 'not-enrolled'}`}>
-            <div className={`project-result-summary ${outcome}`}>
+            <div className={`project-result-summary ${enrollmentLocked && !viewingAnother && !enrollment ? 'locked' : outcome}`}>
               <span>
-                {outcome === 'passed' ? (
+                {enrollmentLocked && !viewingAnother && !enrollment ? (
+                  <Lock />
+                ) : outcome === 'passed' ? (
                   <Check />
                 ) : outcome === 'revision' ? (
                   <X />
                 ) : (
                   <Clock3 />
                 )}
-                {outcome === 'waiting'
+                {enrollmentLocked && !viewingAnother && !enrollment
+                  ? 'LOCKED'
+                  : outcome === 'waiting'
                   ? viewingAnother
                     ? enrollment
                       ? 'BEKLENİYOR'
@@ -421,7 +434,9 @@ export function ProjectWorkspace({
                 ) : null}
               </strong>
               <p>
-                {awaitingPeer
+                {enrollmentLocked && !viewingAnother && !enrollment
+                  ? 'Önceki proje koşulu tamamlanmadı'
+                  : awaitingPeer
                   ? 'Değerlendirme bekleniyor'
                   : `Geçme notu ${displayed?.passScore ?? policy.passScore}`}
               </p>
@@ -435,11 +450,13 @@ export function ProjectWorkspace({
             {!viewingAnother && !enrollment ? (
               <Button
                 className="project-enroll-action"
-                disabled={busy}
+                disabled={busy || enrollmentLocked}
                 onClick={enroll}
               >
                 {busy ? <Spinner /> : null}
-                {project.status === 'passed' || outcome === 'revision'
+                {enrollmentLocked
+                  ? <><Lock /> Kayıt kilitli</>
+                  : project.status === 'passed' || outcome === 'revision'
                   ? 'Tekrar dene'
                   : 'Projeye kayıt ol'}
               </Button>
@@ -482,6 +499,8 @@ export function ProjectWorkspace({
                   ? `${viewedProject!.profile.displayName} kullanıcısının salt okunur proje görünümü.`
                   : enrollment
                   ? 'Bu teslim ve kaynak arşivi yalnızca hesabına aittir.'
+                  : enrollmentLocked
+                  ? 'Projeyi ve subject dosyasını inceleyebilirsin; kayıt için önceki koşulları tamamlamalısın.'
                   : 'Projeyi inceleyebilir, hazır olduğunda sol taraftan kayıt olabilirsin.'}
               </span>
               <b>
@@ -503,6 +522,8 @@ export function ProjectWorkspace({
                       : 'Kayıtlı · Bekliyor'
                     : project.status === 'passed'
                       ? 'Tamamlandı'
+                      : enrollmentLocked
+                      ? 'Kayıt kilitli'
                       : !enrollment
                     ? 'Kayıt bekliyor'
                     : 'Kayıt bekliyor'}
@@ -516,6 +537,13 @@ export function ProjectWorkspace({
               </div>
             ) : null}
             {enrollment?.deadline_at ? <p className="project-deadline">Son teslim: {deadlineLabel(enrollment.deadline_at)} · yaklaşık 3 gün</p> : null}
+            {embeddedEvaluationId ? (
+              <EvaluationSessionScreen
+                id={embeddedEvaluationId}
+                embedded
+                onUpdated={refreshWorkspace}
+              />
+            ) : null}
             {viewingAnother ? (
               <div className="project-readonly-panel">
                 <span className="section-kicker">READ ONLY</span>
@@ -562,9 +590,9 @@ export function ProjectWorkspace({
                       <p>{evaluationRequest.reviewStatus === 'completed' && !evaluationRequest.feedbackAt
                         ? `${evaluationRequest.reviewerName} değerlendirmeyi gönderdi. Şimdi kendi görüşme mesajını yazmalısın.`
                         : `${evaluationRequest.reviewerName} değerlendirmeyi üstlendi.`}</p>
-                      <Link className="evaluation-project-link" href={`/evaluations/${encodeURIComponent(evaluationRequest.id)}`}>
-                        {evaluationRequest.reviewStatus === 'completed' && !evaluationRequest.feedbackAt ? 'Mesajını yaz' : 'Değerlendirme oturumunu aç'} <ChevronRight />
-                      </Link>
+                      <a className="evaluation-project-link" href={`#evaluation-${encodeURIComponent(evaluationRequest.id)}`}>
+                        {evaluationRequest.reviewStatus === 'completed' && !evaluationRequest.feedbackAt ? 'Yukarıdan mesajını yaz' : 'Yukarıdaki değerlendirme aşamasına git'} <ChevronRight />
+                      </a>
                     </div>
                   ) : (
                     <p className="project-submit-notice passed"><Check /> Değerlendirme tamamlandı.</p>

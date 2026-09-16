@@ -74,7 +74,7 @@ export async function GET(request: Request, context: Context) {
         completedAt: row.completedAt,
         repositoryUrl: details?.repositoryUrl ?? null,
         commitSha: details?.commitSha ?? null,
-        automatedScore: adminReadOnly ? (details?.score ?? null) : null,
+        automatedScore: adminReadOnly || decisionFinalized ? (details?.score ?? null) : null,
         finalScore: decisionFinalized && row.finalScore !== null ? Number(row.finalScore) : null,
         finalOutcome: decisionFinalized ? row.finalOutcome : null,
       },

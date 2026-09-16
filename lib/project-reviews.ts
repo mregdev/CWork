@@ -70,3 +70,12 @@ export function projectRubric(scope: Scope, id: string): Rubric {
 export function projectHref(username: string, scope: string, id: string) {
   return '/profiles/' + encodeURIComponent(username) + '/projects/' + scope + '/' + encodeURIComponent(id);
 }
+
+export function projectEvaluationHref(
+  username: string,
+  scope: string,
+  id: string,
+  sessionId: string,
+) {
+  return `${projectHref(username, scope, id)}?evaluation=${encodeURIComponent(sessionId)}#evaluation-${encodeURIComponent(sessionId)}`;
+}

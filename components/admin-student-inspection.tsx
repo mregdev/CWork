@@ -23,6 +23,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { requestJson } from '@/lib/client-api';
 import type { Experience } from '@/lib/experience';
 import type { Enrollment, Mark } from '@/lib/profile-types';
+import { projectEvaluationHref } from '@/lib/project-reviews';
 
 type Student = {
   id: string;
@@ -332,7 +333,7 @@ export function AdminStudentInspection({ userId }: { userId: string }) {
                             ) : null}
 
                             <div className="admin-attempt-evaluation">
-                              <ClipboardStatus session={session} />
+                              <ClipboardStatus session={session} username={data.student.username} scope={mark.scope} itemId={mark.item_id} />
                             </div>
                             {mark.hasArchive ? (
                               <SubmissionArchive id={mark.id} admin />
@@ -354,7 +355,12 @@ export function AdminStudentInspection({ userId }: { userId: string }) {
   );
 }
 
-function ClipboardStatus({ session }: { session: EvaluationSession | undefined }) {
+function ClipboardStatus({ session, username, scope, itemId }: {
+  session: EvaluationSession | undefined;
+  username: string;
+  scope: string;
+  itemId: string;
+}) {
   if (!session) return <span><Clock3 /> İnsan değerlendirmesi açılmadı</span>;
   return (
     <>
@@ -365,8 +371,8 @@ function ClipboardStatus({ session }: { session: EvaluationSession | undefined }
         {session.reviewScore !== null ? ` · ${session.reviewScore}/100` : ''}
       </span>
       {session.status !== 'open' ? (
-        <Link href={`/evaluations/${encodeURIComponent(session.id)}`}>
-          Değerlendirme sayfasını gör
+        <Link href={projectEvaluationHref(username, scope, itemId, session.id)}>
+          Proje detayında değerlendirmeyi gör
         </Link>
       ) : null}
     </>
