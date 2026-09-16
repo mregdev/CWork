@@ -16,7 +16,7 @@ try {
     $wrangler = Join-Path $root 'node_modules\wrangler\bin\wrangler.js'
     $sql = Join-Path $stage 'database.sql'
     & $node $wrangler d1 export cwork-progress-local --local --config (Join-Path $root 'wrangler.jsonc') `
-        --persist-to (Join-Path $root '.wrangler\state') --output $sql
+        --cwd $root --output $sql
     if ($LASTEXITCODE -ne 0) { throw 'Veritabani disa aktarilamadi.' }
 
     $archiveSource = Join-Path $root '.local-data'

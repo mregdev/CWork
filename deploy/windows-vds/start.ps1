@@ -4,6 +4,12 @@ param([switch]$Quiet)
 . (Join-Path $PSScriptRoot 'common.ps1')
 Assert-CWorkAdministrator
 
+$managerProcessId = 0
+if (-not [int]::TryParse([string]$env:CWORK53_MANAGER_PID, [ref]$managerProcessId) -or
+    -not (Get-Process -Id $managerProcessId -ErrorAction SilentlyContinue)) {
+    throw 'Site yalnizca CWork-Yonetim.cmd penceresinden baslatilabilir.'
+}
+
 $root = Get-CWorkRoot
 $config = Get-CWorkConfig
 $statePath = Join-Path $root '.vds\state.json'

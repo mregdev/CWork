@@ -58,7 +58,7 @@ Kurulum Windows sürümü ve WSL2'yi denetler; Node.js, Git, Caddy, WireGuard, U
 
 WSL özellikleri ilk kez etkinleştiriliyorsa kurulum `3010` koduyla yeniden başlatma ister. VDS'yi yeniden başlatıp aynı komutu tekrar çalıştırın.
 
-CWork 53 otomatik başlatma görevi parola istemez. Güvenli test motorundaki Ubuntu dağıtımı bu Windows kullanıcısına bağlı olduğu için görev, aynı yönetici VDS'de oturum açtığında otomatik çalışır. RDP penceresini yalnızca kapatmak veya bağlantıyı kesmek siteyi durdurmaz; **Oturumu kapat** işlemi site işlemlerini sonlandırabilir. Sunucu yeniden başladıktan sonra yönetici hesabıyla bir kez oturum açın. Görev istemiyorsanız ilk kurulum komutuna `-SkipStartupTask` ekleyebilirsiniz.
+Site `CWork-Yonetim.cmd` penceresine bağlı çalışır. Yönetim ekranından **Siteyi başlat** seçeneğini kullandıktan sonra bu pencereyi açık bırakın. Menüden çıkmak veya pencereyi `X` ile kapatmak web uygulamasını, test motorunu ve Caddy'yi kapatır; WireGuard VPN servisi açık kalır. Sunucu yeniden başlatılırsa yönetim dosyasını yeniden açıp siteyi başlatın.
 
 ## 5. Kendinize ve arkadaşlarınıza VPN erişimi verme
 
@@ -82,7 +82,7 @@ Kurulum sonunda ilk yönetici anahtarı gösterilir ve `.vds\setup-token.txt` i�
 
 Kod üzerinde kendi bilgisayarınızda çalışın ve değişiklikleri private GitHub reposunun `main` dalına pushlayın. VDS kaynaklarında doğrudan değişiklik yapmayın.
 
-`CWork-Yonetim.cmd` içindeki **GitHubdan güncelle** seçeneği; yerel değişiklikleri denetler, GitHub güncellemesinin ileri-sarma olduğunu doğrular, verileri yedekler, kodu çeker, bağımlılıkları/derlemeyi hazırlar ve başarılıysa servisleri yeni sürümle yeniden açar. VDS deploy key'ine yazma yetkisi vermeyin.
+`CWork-Yonetim.cmd` içindeki **GitHubdan güncelle / yeniden derle** seçeneği; yerel değişiklikleri denetler, verileri yedekler, varsa yeni kodu çeker, kaynak güncel olsa bile üretim derlemesini yeniler ve başarılıysa siteyi yeniden açar. VDS deploy key'ine yazma yetkisi vermeyin.
 
 ## 8. Yönetim dosyaları
 

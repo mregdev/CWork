@@ -30,6 +30,13 @@ function Get-CWorkState {
     try { return Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } catch { return $null }
 }
 
+function Disable-CWorkStartupTask {
+    $task = Get-ScheduledTask -TaskName 'CWork53' -ErrorAction SilentlyContinue
+    if (-not $task) { return $false }
+    Unregister-ScheduledTask -TaskName 'CWork53' -Confirm:$false
+    return $true
+}
+
 function Test-CWorkProcessIdentity {
     param([Parameter(Mandatory = $true)]$Entry)
     try {

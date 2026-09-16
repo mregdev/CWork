@@ -4,6 +4,7 @@ param([string]$Branch = 'main')
 . (Join-Path $PSScriptRoot 'common.ps1')
 Assert-CWorkAdministrator
 $root = Get-CWorkRoot
+[void](Disable-CWorkStartupTask)
 Set-Location -LiteralPath $root
 if (-not (Test-Path -LiteralPath (Join-Path $root '.git') -PathType Container)) {
     throw 'Bu kurulum GitHub klonu degil. Guncelleme icin projeyi VDSye private GitHub reposundan git clone ile kurun.'

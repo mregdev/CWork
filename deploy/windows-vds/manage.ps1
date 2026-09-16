@@ -10,6 +10,24 @@ $OutputEncoding = $utf8
 Assert-CWorkAdministrator
 
 $root = Get-CWorkRoot
+$managerMutex = New-Object Threading.Mutex($false, 'Global\CWork53Manager')
+$ownsManagerMutex = $false
+try {
+    $ownsManagerMutex = $managerMutex.WaitOne(0, $false)
+} catch [Threading.AbandonedMutexException] {
+    $ownsManagerMutex = $true
+}
+if (-not $ownsManagerMutex) {
+    $managerMutex.Dispose()
+    throw 'CWork 53 yonetim penceresi zaten acik.'
+}
+
+[void](Disable-CWorkStartupTask)
+$env:CWORK53_MANAGER_PID = [string]$PID
+$managerStartedAt = (Get-Process -Id $PID).StartTime.ToUniversalTime().ToString('o')
+$watchdogPath = Join-Path $PSScriptRoot 'manager-watchdog.ps1'
+$watchdogArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$watchdogPath`" -ManagerProcessId $PID -ManagerStartedAt `"$managerStartedAt`""
+$watchdog = Start-Process -FilePath 'powershell.exe' -ArgumentList $watchdogArguments -WindowStyle Hidden -PassThru
 
 function Wait-CWorkManager {
     Write-Host ''
@@ -47,6 +65,7 @@ function Invoke-CWorkScript {
 }
 
 $running = $true
+try {
 while ($running) {
     Clear-Host
     Write-Host ('=' * 64) -ForegroundColor Cyan
@@ -56,6 +75,7 @@ while ($running) {
 
     try {
         & (Join-Path $PSScriptRoot 'status.ps1')
+        Write-Host 'Kontrol:   Bu pencereye bagli (X ile kapatilirsa site kapanir)' -ForegroundColor DarkCyan
     } catch {
         Write-Host 'Durum bilgisi okunamadi. Loglari kontrol edin.' -ForegroundColor Red
         Write-Host $_.Exception.Message -ForegroundColor DarkRed
@@ -124,4 +144,16 @@ while ($running) {
             Start-Sleep -Seconds 1
         }
     }
+}
+} finally {
+    # Normal exit is handled here. If the window is closed with X and this
+    # block cannot run, manager-watchdog.ps1 performs the same cleanup.
+    try { & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet } catch {}
+    if ($watchdog -and -not $watchdog.HasExited) {
+        Stop-Process -Id $watchdog.Id -Force -ErrorAction SilentlyContinue
+    }
+    if ($ownsManagerMutex) {
+        try { $managerMutex.ReleaseMutex() } catch {}
+    }
+    $managerMutex.Dispose()
 }

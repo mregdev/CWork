@@ -278,17 +278,6 @@ http://${VpnAddress}:80 {
     Set-Content -LiteralPath $Destination -Value $content -Encoding UTF8
 }
 
-function Register-CWorkStartupTask {
-    param([string]$ScriptPath)
-    $account = "$env:USERDOMAIN\$env:USERNAME"
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -Quiet"
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $account
-    $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan)
-    Register-ScheduledTask -TaskName 'CWork53' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-    Write-Host 'CWork 53 parola gerektirmeden bu yonetici oturum actiginda otomatik baslayacak.'
-}
-
 $os = Get-CimInstance Win32_OperatingSystem
 if ([int]$os.BuildNumber -lt 20348) {
     throw 'Guvenli kod test motoru icin Windows Server 2022 (build 20348) veya Windows Server 2025 gereklidir. Windows Server 2019 desteklenmiyor.'
@@ -380,8 +369,10 @@ try {
     New-NetFirewallRule -DisplayName 'CWork 53 VPN Web' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 80 `
         -LocalAddress '10.53.0.1' -RemoteAddress '10.53.0.0/24' -Profile Any | Out-Null
 
-    if (-not $SkipStartupTask) { Register-CWorkStartupTask -ScriptPath (Join-Path $PSScriptRoot 'start.ps1') }
-    if (-not $SkipStart) { & (Join-Path $PSScriptRoot 'start.ps1') }
+    [void](Disable-CWorkStartupTask)
+    if (-not $SkipStart) {
+        Write-Host 'Siteyi acmak icin CWork-Yonetim.cmd dosyasini acik tutup 1 numarali secenegi kullanin.' -ForegroundColor Cyan
+    }
 
     Write-Host ''
     Write-Host 'KURULUM TAMAMLANDI' -ForegroundColor Green
