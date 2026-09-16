@@ -66,7 +66,7 @@ while ($running) {
     Write-Host ' [1] Siteyi baslat'
     Write-Host ' [2] Siteyi durdur'
     Write-Host ' [3] Siteyi yeniden baslat'
-    Write-Host ' [4] GitHubdan guncelle'
+    Write-Host ' [4] GitHubdan guncelle / yeniden derle'
     Write-Host ' [5] Yedek al'
     Write-Host ' [6] VPN kullanicisi ekle'
     Write-Host ' [7] VPN kullanicisi sil'
@@ -95,7 +95,7 @@ while ($running) {
             }
         }
         '4' {
-            if (Confirm-CWorkAction 'Yedek alinsin, GitHub degisiklikleri cekilsin ve site yeniden baslatilsin mi?') {
+            if (Confirm-CWorkAction 'Yedek alinsin, kod cekilsin, yeniden derlenip site baslatilsin mi?') {
                 [void](Invoke-CWorkScript -Name 'update.ps1')
                 Wait-CWorkManager
             }
