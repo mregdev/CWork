@@ -3,6 +3,7 @@ import { profileApi, smallJson } from '@/lib/server/profile-api';
 import { ProfileError } from '@/lib/server/profiles';
 import type { Rubric } from '@/lib/project-reviews';
 import { decisionStatements } from '@/lib/server/combined-grades';
+import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
 export const dynamic = 'force-dynamic';
 function comment(value: unknown): string {
   if (typeof value !== 'string' || value.trim().length < 3 || value.trim().length > 2000) throw new ProfileError('Yorum 3–2000 karakter olmalı.', 400);
@@ -22,6 +23,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         status: string; rubric_json: string; feedback_at: string | null; score: number | null;
         request_status: string | null; moderation_action: string | null }>();
     if (!row) throw new ProfileError('Değerlendirme bulunamadı.', 404);
+    if (row.scope === 'piscine') {
+      try { await ensurePiscineWriteAccess(user.id); }
+      catch (error) {
+        if (error instanceof PiscineReadOnlyError) throw new ProfileError(error.message, 409);
+        throw error;
+      }
+    }
     if (row.moderation_action)
       throw new ProfileError('Bu proje yönetici kararıyla kapatıldı; değerlendirme değiştirilemez.', 409);
     if (body.action === 'evaluate') {

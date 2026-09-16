@@ -16,6 +16,7 @@ import type { PeerReview } from '@/lib/profile-types';
 export type SessionData = {
   viewerId: string;
   viewerRole: 'owner' | 'member';
+  piscineReadOnly: boolean;
   session: {
     id: string; status: 'claimed' | 'completed' | 'cancelled'; evaluationId: string;
     ownerId: string; reviewerId: string; username: string; displayName: string;
@@ -123,6 +124,7 @@ export function EvaluationSessionScreen({
           <b className={conversationCompleted ? 'completed' : 'active'}>{adminReadOnly ? <LockKeyhole /> : conversationCompleted ? <Check /> : <Clock3 />}{adminReadOnly ? 'ADMIN · SALT OKUNUR' : conversationCompleted ? 'Tamamlandı' : reviewSubmitted ? 'Proje sahibinin yanıtı bekleniyor' : 'Değerlendirme sürüyor'}</b>
         </header>}
         {adminReadOnly ? <output className="admin-readonly-notice"><Eye aria-hidden="true" /> Bu oturumu yönetici olarak salt okunur görüntülüyorsun; puan, kutu ve yorum değiştirilemez.</output> : null}
+        {!adminReadOnly && data.piscineReadOnly ? <output className="piscine-readonly-notice"><Clock3 /><span><strong>Havuz süren tamamlandı.</strong> Bu değerlendirme artık salt okunur.</span></output> : null}
         <div className="evaluation-intra-layout">
           {!embedded ? <aside className="evaluation-project-summary">
             <div className={`evaluation-result-tile ${data.session.finalOutcome ?? 'waiting'}`}>
@@ -173,12 +175,12 @@ export function EvaluationSessionScreen({
                 <div><header><span><strong>{data.session.displayName}</strong><small>@{data.session.username} · proje sahibi</small></span></header><p>Bu değerlendirme, proje sahibi mesajının zorunlu olmadığı önceki sistemde tamamlandı.</p></div>
               </article> : null}
 
-              {!adminReadOnly && data.viewerId === data.session.ownerId && reviewSubmitted && !conversationCompleted ? <ReviewForm review={data.review} feedback saved={reload} /> : null}
+              {!adminReadOnly && !data.piscineReadOnly && data.viewerId === data.session.ownerId && reviewSubmitted && !conversationCompleted ? <ReviewForm review={data.review} feedback saved={reload} /> : null}
               {!conversationCompleted && reviewSubmitted && !adminReadOnly && reviewer ? <div className="evaluation-waiting compact"><Clock3 /><p>Proje sahibinin görüşme mesajı bekleniyor.</p></div> : null}
             </section>
 
             <section className="evaluation-scale-panel">
-              {!reviewSubmitted && reviewer ? <ReviewForm review={data.review} feedback={false} saved={reload} /> : !reviewSubmitted && !adminReadOnly ?
+              {!reviewSubmitted && reviewer && !data.piscineReadOnly ? <ReviewForm review={data.review} feedback={false} saved={reload} /> : !reviewSubmitted && !adminReadOnly ?
                 <div className="evaluation-waiting"><Clock3 /><h2>Değerlendirici formu dolduruyor</h2><p>Sonuç gönderildiğinde puan ve açıklama burada görünecek.</p></div> : <>
                   {revealScores ? <details className="evaluation-checklist-details">
                     <summary><span>Evaluation kontrol listesi</span><b>{checkedCriteria}/{data.review.rubric.criteria.length} · {data.review.score ?? '—'}/100</b><ChevronDown /></summary>

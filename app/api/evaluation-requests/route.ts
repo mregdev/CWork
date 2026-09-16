@@ -2,6 +2,7 @@ import { getDb } from '@/lib/server/db';
 import { profileApi, smallJson } from '@/lib/server/profile-api';
 import { ProfileError } from '@/lib/server/profiles';
 import { visibleEvaluationRequests } from '@/lib/server/evaluation-requests';
+import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,11 @@ export function GET(request: Request) {
 
 export function POST(request: Request) {
   return profileApi(request, async (user) => {
+    try { await ensurePiscineWriteAccess(user.id); }
+    catch (error) {
+      if (error instanceof PiscineReadOnlyError) throw new ProfileError(error.message, 409);
+      throw error;
+    }
     const body = await smallJson(request);
     if (typeof body.evaluationId !== 'string')
       throw new ProfileError('Değerlendirmeye açılacak teslim bulunamadı.', 400);

@@ -9,6 +9,7 @@ import {
 } from '@/lib/server/evaluations';
 import { jsonError, rateLimitError, readJson } from '@/lib/server/responses';
 import { consumeRateLimit } from '@/lib/server/rate-limit';
+import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +32,7 @@ export async function POST(request: Request) {
 
   let lock: string | null = null;
   try {
+    await ensurePiscineWriteAccess(user.id);
     const limit = await consumeRateLimit('evaluation', user.id, 20, 60 * 60 * 1000);
     if (!limit.allowed)
       return rateLimitError('Saatlik teslim sınırına ulaştın. Test sunucusunu korumak için biraz bekleyip tekrar dene.', limit.retryAfterSeconds);
@@ -67,6 +69,7 @@ export async function POST(request: Request) {
     const attempt = await recordAutomatedEvaluation(user.id, runnerBody, evaluationId);
     return Response.json(applyFeedbackLevel(runnerBody, attempt));
   } catch (error) {
+    if (error instanceof PiscineReadOnlyError) return jsonError(error.message, 409);
     if (error instanceof SubmissionNotAllowedError) return jsonError(error.message, 400);
     console.error('GitHub evaluation service error:', error);
     return jsonError('Değerlendirme kaydı doğrulanamadı. Geçmişini kontrol et.', 503);

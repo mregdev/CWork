@@ -51,6 +51,7 @@ type Evaluation = {
   evaluationPending: boolean;
 };
 type ProjectProgress = {
+  piscineReadOnly: boolean;
   enrollments: Enrollment[];
   evaluationRequests: EvaluationRequestSummary[];
   piscineModules: PiscineModule[];
@@ -407,6 +408,7 @@ export function ProjectWorkspace({
     );
   const canSubmit =
     !viewingAnother &&
+    !data.piscineReadOnly &&
     Boolean(enrollment) &&
     !enrollment?.submitted &&
     project.automated &&
@@ -470,11 +472,13 @@ export function ProjectWorkspace({
             {!viewingAnother && !enrollment ? (
               <Button
                 className="project-enroll-action"
-                disabled={busy || enrollmentLocked}
+                disabled={busy || enrollmentLocked || data.piscineReadOnly}
                 onClick={enroll}
               >
                 {busy ? <Spinner /> : null}
-                {enrollmentLocked
+                {data.piscineReadOnly
+                  ? <><Lock /> Havuz süresi doldu</>
+                  : enrollmentLocked
                   ? <><Lock /> Kayıt kilitli</>
                   : project.status === 'passed' || outcome === 'revision'
                   ? 'Tekrar dene'
@@ -484,7 +488,7 @@ export function ProjectWorkspace({
             {!viewingAnother && enrollment ? (
               <Button
                 className="project-withdraw-action"
-                disabled={busy}
+                disabled={busy || data.piscineReadOnly}
                 onClick={withdraw}
               >
                 {busy ? <Spinner /> : null}
@@ -521,6 +525,12 @@ export function ProjectWorkspace({
               </Badge> : null}
             </header>
             {projectCompleted ? <div className="project-completed-status"><Check /> Bu proje tamamlandı.</div> : null}
+            {!viewingAnother && data.piscineReadOnly ? (
+              <div className="piscine-readonly-notice">
+                <Clock3 />
+                <span><strong>Havuz süren tamamlandı.</strong> Projeleri ve geçmişini inceleyebilirsin; yeni kayıt, teslim veya değerlendirme işlemi yapamazsın.</span>
+              </div>
+            ) : null}
             <div className="project-private-strip">
               <strong>@{viewingAnother ? viewedProject!.profile.username : user.username}</strong>
               <span>
@@ -605,7 +615,7 @@ export function ProjectWorkspace({
               ) : enrollment.submitted ? (
                 <div className="project-submit-actions project-evaluation-open">
                   {!evaluationRequest ? (
-                    <Button disabled={busy || !latest} onClick={openEvaluation}>
+                    <Button disabled={busy || !latest || data.piscineReadOnly} onClick={openEvaluation}>
                       {busy ? <Spinner /> : <Clock3 />}
                       Değerlendirmeye aç
                     </Button>
@@ -635,13 +645,13 @@ export function ProjectWorkspace({
                     type="url"
                     inputMode="url"
                     autoComplete="url"
-                    disabled={busy}
+                    disabled={busy || data.piscineReadOnly}
                     placeholder={`https://github.com/kullanici/${project.id}`}
                     value={repositoryUrl}
                     onChange={(event) => setRepositoryUrl(event.target.value)}
                   />
                   <small>Depo adı <b>{project.id}</b> olmalı. README ve Git dosyaları nota dahil edilmez.</small>
-                  <Button disabled={busy || !repositoryUrl.trim()} onClick={submit}>
+                  <Button disabled={busy || !repositoryUrl.trim() || data.piscineReadOnly} onClick={submit}>
                     {busy ? <Spinner /> : <GitBranch />}
                     {busy ? 'Test ediliyor…' : 'Teslim et ve test et'}
                   </Button>

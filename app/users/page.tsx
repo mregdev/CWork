@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   Square,
+  Trophy,
   UnlockKeyhole,
   UserRound,
   XCircle,
@@ -51,6 +52,7 @@ type UserItem = {
   profileAdmin: number | boolean;
   createdAt: string;
   piscineComplete: number | boolean;
+  piscineResult: 'passed' | 'failed' | null;
   cursusAccess: number | boolean;
   piscineTimer: PiscineTimer;
   enrollments: EnrollmentItem[];
@@ -60,6 +62,9 @@ type PiscineControl = {
   startedAt: string | null;
   endsAt: string | null;
   durationDays: number | null;
+  ended: boolean;
+  finalEndsAt: string | null;
+  resultsPublishedAt: string | null;
   poolStudentCount: number;
 };
 type EvaluationSessionItem = {
@@ -114,6 +119,7 @@ export default function UsersPage() {
   >([]);
   const [piscine, setPiscine] = useState<PiscineControl | null>(null);
   const [poolDays, setPoolDays] = useState('');
+  const [allPoolDays, setAllPoolDays] = useState('');
   const [dayChanges, setDayChanges] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
@@ -263,6 +269,42 @@ export default function UsersPage() {
       setMessage(`${user.displayName} için havuz süresi ${signed} gün değiştirildi.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Kullanıcının süresi değiştirilemedi.');
+    } finally {
+      setPoolOperation(null);
+    }
+  }
+
+  async function changeAllPoolDays() {
+    if (poolOperation || !piscine?.active) return;
+    const deltaDays = Number(allPoolDays);
+    if (!Number.isInteger(deltaDays) || deltaDays === 0) {
+      setError('Tüm havuz için pozitif veya negatif, sıfırdan farklı tam gün gir.');
+      return;
+    }
+    const signed = deltaDays > 0 ? `+${deltaDays}` : String(deltaDays);
+    if (!window.confirm(
+      `${piscine.poolStudentCount} havuz öğrencisinin süresi ${signed} gün değiştirilecek. Common Core öğrencileri etkilenmeyecek. Devam edilsin mi?`,
+    )) return;
+    setPoolOperation('all-days');
+    setError('');
+    setMessage('');
+    try {
+      const result = await requestJson<{ affectedUsers: number }>(
+        '/api/admin/piscine',
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deltaDays,
+            confirmation: 'TÜM HAVUZA UYGULA',
+          }),
+        },
+      );
+      setAllPoolDays('');
+      await loadAdminData();
+      setMessage(`${result.affectedUsers} havuz öğrencisinin süresi ${signed} gün değiştirildi.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Toplu gün değişikliği uygulanamadı.');
     } finally {
       setPoolOperation(null);
     }
@@ -485,7 +527,15 @@ export default function UsersPage() {
                   Yalnızca Common Core'a geçmemiş havuz öğrencilerine uygulanır.
                 </small>
               </span>
-              <strong>{piscine?.active ? 'ÇALIŞIYOR' : 'DURDURULDU'}</strong>
+              <strong>
+                {piscine?.resultsPublishedAt
+                  ? 'SONUÇLAR YAYINLANDI'
+                  : piscine?.ended
+                    ? 'KARAR BEKLİYOR'
+                  : piscine?.active
+                    ? 'ÇALIŞIYOR'
+                    : 'DURDURULDU'}
+              </strong>
             </header>
             <div className="piscine-control-body">
               <div className="piscine-control-stats">
@@ -500,11 +550,11 @@ export default function UsersPage() {
                 <span>
                   <small>BİTİŞ</small>
                   <strong>
-                    {piscine?.active && piscine.endsAt
+                    {piscine?.active && (piscine.finalEndsAt ?? piscine.endsAt)
                       ? new Intl.DateTimeFormat('tr-TR', {
                           dateStyle: 'medium',
                           timeStyle: 'short',
-                        }).format(new Date(piscine.endsAt))
+                        }).format(new Date(piscine.finalEndsAt ?? piscine.endsAt!))
                       : 'Sonsuz'}
                   </strong>
                 </span>
@@ -513,6 +563,7 @@ export default function UsersPage() {
                 <label>
                   <span>Süre (gün)</span>
                   <input
+                    disabled={poolOperation !== null}
                     min="1"
                     max="3650"
                     step="1"
@@ -533,13 +584,41 @@ export default function UsersPage() {
                 </Button>
                 <Button
                   className="piscine-stop-action"
-                  disabled={poolOperation !== null || !piscine?.active}
+                  disabled={poolOperation !== null || !piscine?.active || piscine.ended || Boolean(piscine.resultsPublishedAt)}
                   onClick={stopPiscine}
                   variant="outline"
                 >
                   {poolOperation === 'stop' ? <Spinner /> : <Square />}
                   Havuz durdur
                 </Button>
+                <label className="piscine-all-days-field">
+                  <span>Tüm havuza gün ekle / eksilt</span>
+                  <input
+                    disabled={!piscine?.active || Boolean(piscine?.resultsPublishedAt)}
+                    inputMode="numeric"
+                    max="3650"
+                    min="-3650"
+                    onChange={(event) => setAllPoolDays(event.target.value)}
+                    placeholder="+5 veya -2"
+                    step="1"
+                    type="number"
+                    value={allPoolDays}
+                  />
+                </label>
+                <Button
+                  disabled={poolOperation !== null || !piscine?.active || Boolean(piscine?.resultsPublishedAt)}
+                  onClick={changeAllPoolDays}
+                  variant="outline"
+                >
+                  {poolOperation === 'all-days' ? <Spinner /> : <ListPlus />}
+                  Tüm havuza uygula
+                </Button>
+                {(piscine?.ended || piscine?.resultsPublishedAt) ? (
+                  <Link className="piscine-results-link" href="/results">
+                    <Trophy />
+                    {piscine.resultsPublishedAt ? 'Yayımlanan sonuçlar' : 'Sonuçları düzenle'}
+                  </Link>
+                ) : null}
               </div>
               <p>
                 Yeni havuz başlatmak yalnızca havuz öğrencilerinin proje
@@ -620,6 +699,7 @@ export default function UsersPage() {
                         disabled={
                           Boolean(user.cursusAccess) ||
                           !user.piscineComplete ||
+                          Boolean(piscine?.active) ||
                           unlocking === user.id
                         }
                         onClick={() => unlockCursus(user)}
@@ -633,9 +713,13 @@ export default function UsersPage() {
                         {user.cursusAccess
                           ? 'Common Core açık'
                           : user.piscineComplete
-                            ? unlocking === user.id
-                              ? 'Açılıyor'
-                              : 'Common Core aç'
+                            ? piscine?.active
+                              ? user.piscineResult === 'failed'
+                                ? 'Havuz sonucu: kaldı'
+                                : 'Sonuç ekranından yönetilir'
+                              : unlocking === user.id
+                                ? 'Açılıyor'
+                                : 'Common Core aç'
                             : 'Havuz tamamlanmadı'}
                       </Button>
                       <Button
@@ -678,7 +762,7 @@ export default function UsersPage() {
                             type="number"
                             step="1"
                             placeholder="+5 / -2"
-                            disabled={!piscine?.active || poolOperation !== null}
+                            disabled={!piscine?.active || poolOperation !== null || Boolean(piscine?.resultsPublishedAt)}
                             value={dayChanges[user.id] ?? ''}
                             onChange={(event) => setDayChanges((current) => ({
                               ...current,
@@ -686,7 +770,7 @@ export default function UsersPage() {
                             }))}
                           />
                           <Button
-                            disabled={!piscine?.active || poolOperation !== null}
+                            disabled={!piscine?.active || poolOperation !== null || Boolean(piscine?.resultsPublishedAt)}
                             onClick={() => changeUserDays(user)}
                             variant="outline"
                           >

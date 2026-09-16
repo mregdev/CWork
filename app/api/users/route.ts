@@ -2,7 +2,7 @@ import { getActualSessionUser } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { projectInfo } from '@/lib/project-reviews';
 import { jsonError } from '@/lib/server/responses';
-import { piscineTimer, readPiscineClock } from '@/lib/server/piscine-clock';
+import { piscineTimer, readPiscineCycleState } from '@/lib/server/piscine-clock';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,11 +24,12 @@ export async function GET(request: Request) {
     });
   }
   const db = getDb();
-  const [users, enrollments, evaluationSessions, clock, adjustmentRows] = await Promise.all([
+  const [users, enrollments, evaluationSessions, clock, adjustmentRows, memberRows] = await Promise.all([
     db
       .prepare(
         `SELECT id, username, display_name AS displayName, role,
        profile_staff AS profileStaff, profile_admin AS profileAdmin, created_at AS createdAt,
+       (SELECT decision FROM piscine_results r WHERE r.user_id=users.id) AS piscineResult,
        EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'piscine' AND p.item_id = 'c09' AND p.status = 'passed') AS piscineComplete,
        EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id AND p.scope = 'cursus' AND p.item_id = 'm0' AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess
        FROM users ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, display_name`,
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
         profileAdmin: number | boolean;
         createdAt: string;
         piscineComplete: number | boolean;
+        piscineResult: 'passed' | 'failed' | null;
         cursusAccess: number | boolean;
       }>(),
     db
@@ -64,19 +66,26 @@ export async function GET(request: Request) {
         ownerId: string; username: string; displayName: string;
         reviewerUsername: string | null; reviewerName: string | null;
       }>(),
-    readPiscineClock(),
+    readPiscineCycleState(),
     db
       .prepare('SELECT user_id AS userId, extra_days AS extraDays FROM piscine_time_adjustments')
       .all<{ userId: string; extraDays: number }>(),
+    db.prepare('SELECT user_id AS userId FROM piscine_cycle_members')
+      .all<{ userId: string }>(),
   ]);
   const adjustments = new Map(
     adjustmentRows.results.map((row) => [row.userId, Number(row.extraDays)]),
   );
+  const members = new Set(memberRows.results.map((row) => row.userId));
   const managedUsers = users.results.map((user) => {
     const cursusAccess = Boolean(user.cursusAccess);
+    const cycleTimer = piscineTimer(false, clock, adjustments.get(user.id) ?? 0);
     return {
       ...user,
       cursusAccess,
+      piscineComplete:
+        Boolean(user.piscineComplete) ||
+        (members.has(user.id) && cycleTimer.expired),
       piscineTimer: piscineTimer(
         cursusAccess,
         clock,
@@ -98,7 +107,10 @@ export async function GET(request: Request) {
       startedAt: clock.startedAt,
       endsAt: clock.endsAt,
       durationDays: clock.durationDays,
-      poolStudentCount: managedUsers.filter((user) => !user.cursusAccess).length,
+      ended: clock.ended,
+      finalEndsAt: clock.finalEndsAt,
+      resultsPublishedAt: clock.resultsPublishedAt,
+      poolStudentCount: members.size,
     },
     evaluationSessions: evaluationSessions.results.map((item) => ({
       ...item,

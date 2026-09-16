@@ -11,6 +11,11 @@ export async function POST(request: Request, context: Context) {
   const { id } = await context.params;
   const user = await getDb().prepare('SELECT id FROM users WHERE id = ?').bind(id).first();
   if (!user) return jsonError('Kullanıcı bulunamadı.', 404);
+  const activeCycleMember = await getDb().prepare(`SELECT 1 AS found
+    FROM piscine_cycle_members m JOIN piscine_clock c ON c.id=1
+    WHERE m.user_id=? AND c.active=1`).bind(id).first();
+  if (activeCycleMember)
+    return jsonError('Aktif havuz katılımcılarının geçişi Sonuçlar ekranından yönetilir.', 409);
   const completed = await getDb().prepare("SELECT 1 AS ok FROM progress WHERE user_id = ? AND scope = 'piscine' AND item_id = 'c09' AND status = 'passed' LIMIT 1").bind(id).first();
   if (!completed) return jsonError('Common Core açılmadan önce öğrenci C09 dahil C havuzunu tamamlamalı.', 409);
   const now = new Date().toISOString();

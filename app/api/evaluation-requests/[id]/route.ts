@@ -4,6 +4,11 @@ import { ProfileError, parseSaved } from '@/lib/server/profiles';
 import { projectInfo, projectRubric, type Rubric } from '@/lib/project-reviews';
 import type { PeerReview } from '@/lib/profile-types';
 import { isRunnerResult } from '@/lib/evaluation-feedback';
+import {
+  ensurePiscineWriteAccess,
+  piscineWriteAccess,
+  PiscineReadOnlyError,
+} from '@/lib/server/piscine-clock';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -61,9 +66,13 @@ export async function GET(request: Request, context: Context) {
       feedback_at: row.feedback_at as string | null,
       decisionFinalized,
     };
+    const piscineReadOnly = row.scope === 'piscine'
+      ? (await piscineWriteAccess(user.id)).readOnly
+      : false;
     return {
       viewerId: user.id,
       viewerRole: user.role,
+      piscineReadOnly,
       session: {
         id: row.id, status: row.status, evaluationId: row.evaluationId,
         ownerId: row.ownerId, reviewerId: row.reviewerId,
@@ -86,6 +95,11 @@ export async function GET(request: Request, context: Context) {
 export async function PATCH(request: Request, context: Context) {
   const { id } = await context.params;
   return profileApi(request, async (user) => {
+    try { await ensurePiscineWriteAccess(user.id); }
+    catch (error) {
+      if (error instanceof PiscineReadOnlyError) throw new ProfileError(error.message, 409);
+      throw error;
+    }
     const body = await smallJson(request);
     if (body.action !== 'claim') throw new ProfileError('Bilinmeyen değerlendirme işlemi.', 400);
     const db = getDb();

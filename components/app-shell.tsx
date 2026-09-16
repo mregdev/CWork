@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, GitBranch, Network, ClipboardCheck, UsersRound, ShieldCheck, Palette, LogOut, ChevronRight, UserRound, BriefcaseBusiness, Settings } from 'lucide-react';
+import { LayoutDashboard, GitBranch, Network, ClipboardCheck, UsersRound, ShieldCheck, Palette, LogOut, ChevronRight, UserRound, BriefcaseBusiness, Settings, Trophy } from 'lucide-react';
 import { Sidebar, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { MemberAvatar } from '@/components/member-avatar';
@@ -25,6 +25,7 @@ const links = [
   { href: '/piscine', label: 'Havuz', icon: GitBranch, group: '' },
   { href: '/cursus', label: 'Ana eğitim', icon: Network, group: '' },
   { href: '/evaluations', label: 'Değerlendirmeler', icon: ClipboardCheck, group: '' },
+  { href: '/results', label: 'Sonuçlar', icon: Trophy, group: '' },
   { href: '/profile', label: 'Profilim', icon: UserRound, group: 'TOPLULUK' },
   { href: '/profiles', label: 'Öğrenciler', icon: UsersRound, group: '' },
 ];
@@ -74,9 +75,23 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
   const { setOpenMobile } = useSidebar();
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState(false);
+  const [resultsVisible, setResultsVisible] = useState(false);
   const ownProfile = user ? '/profiles/' + encodeURIComponent(user.username) : '/profile';
   const actualAdmin = user?.actualRole === 'owner' || user?.role === 'owner';
   const testingStudentView = actualAdmin && user?.adminViewMode === 'student';
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    const refresh = () => requestJson<{ visible: boolean }>('/api/piscine-results/status', {
+      signal: controller.signal,
+    }).then((result) => setResultsVisible(result.visible)).catch(() => {});
+    void refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [user]);
   const title = path.startsWith('/projects/') ? 'Proje' : path.startsWith('/profiles/') ? 'Öğrenci profili' : path.startsWith('/users/') ? 'Öğrenci inceleme' : path === '/users' ? 'Kullanıcı yönetimi' : path === '/settings' ? 'Kullanıcı ayarları' : links.find((l) => l.href === path)?.label ?? 'Profilim';
   const navigate = (event: React.MouseEvent) => {
     if (busy) { event.preventDefault(); setError('Test sürüyor. Sonuç kaydedilene kadar bu sayfada bekle.'); }
@@ -93,7 +108,7 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
     <Sidebar className="campus-sidebar">
       <Link className="campus-brand" href="/" onClick={navigate} aria-label="53 ana sayfa" title="53 ana sayfa"><Image className="site-mark" src="/53.png" alt="" width={269} height={152} priority /><span>LOCAL INTRA<small>Birlikte öğreniyoruz.</small></span></Link>
       <nav className="campus-nav" aria-label="Ana menü">
-        {links.map(({ href, label, icon: Icon, group }) => <div key={href}>{group ? <p>{group}</p> : null}<Link href={href === '/profile' ? ownProfile : href} onClick={navigate} aria-label={label} title={label} aria-current={(href === '/profile' ? path === ownProfile : path === href) ? 'page' : undefined}><Icon /><span>{label}</span>{href === '/cursus' ? <small>02</small> : href === '/piscine' ? <small>01</small> : null}</Link></div>)}
+        {links.filter((link) => link.href !== '/results' || resultsVisible).map(({ href, label, icon: Icon, group }) => <div key={href}>{group ? <p>{group}</p> : null}<Link href={href === '/profile' ? ownProfile : href} onClick={navigate} aria-label={label} title={label} aria-current={(href === '/profile' ? path === ownProfile : path === href) ? 'page' : undefined}><Icon /><span>{label}</span>{href === '/cursus' ? <small>02</small> : href === '/piscine' ? <small>01</small> : null}</Link></div>)}
         {actualAdmin ? <Link href="/users" onClick={navigate} aria-label={testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'} title={testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'} aria-current={path === '/users' || path.startsWith('/users/') ? 'page' : undefined}><ShieldCheck /><span>{testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'}</span></Link> : null}
       </nav>
       <div className="campus-local"><i /> Yalnızca yerel sunucu<small>Teslimler ve ilerleme kişiye özeldir.</small></div>

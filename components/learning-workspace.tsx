@@ -11,6 +11,7 @@ import {
 import {
   ArrowRight,
   ChevronRight,
+  Clock3,
   Code2,
   FolderInput,
   GitBranch,
@@ -59,6 +60,7 @@ type SessionUser = {
 };
 
 type DashboardData = {
+  piscineReadOnly: boolean;
   enrollments: Enrollment[];
   evaluationRequests: EvaluationRequestSummary[];
   reviewHistory: EvaluationHistoryItem[];
@@ -756,7 +758,7 @@ export default function LearningWorkspace({
   const reloadProgress = async () =>
     setData(await requestJson<DashboardData>('/api/progress'));
   async function claimEvaluation(id: string) {
-    if (claimingEvaluation) return;
+    if (claimingEvaluation || data!.piscineReadOnly) return;
     setClaimingEvaluation(id);
     setLoadError('');
     try {
@@ -871,6 +873,12 @@ export default function LearningWorkspace({
       }
     >
       <div className="dashboard-shell">
+        {data.piscineReadOnly && view !== 'cursus' ? (
+          <div className="piscine-readonly-notice workspace-notice">
+            <Clock3 />
+            <span><strong>Havuz süren tamamlandı.</strong> Siteyi incelemeye devam edebilirsin; proje ve değerlendirme işlemleri salt okunur durumdadır.</span>
+          </div>
+        ) : null}
         {view === 'overview' ? (
           <header className="page-heading overview-heading">
             <span className="section-kicker">ÇALIŞMA ALANIN</span>
@@ -1122,7 +1130,7 @@ export default function LearningWorkspace({
                     <small>@{item.username} · akran savunması bekliyor</small>
                   </span>
                   {item.ownerId === user.id ? <b>Senin çağrın</b> : (
-                    <Button disabled={claimingEvaluation !== null} onClick={() => void claimEvaluation(item.id)}>
+                    <Button disabled={claimingEvaluation !== null || data.piscineReadOnly} onClick={() => void claimEvaluation(item.id)}>
                       {claimingEvaluation === item.id ? <Spinner /> : null} Değerlendirmeyi üstlen
                     </Button>
                   )}

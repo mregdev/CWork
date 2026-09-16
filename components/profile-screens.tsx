@@ -448,6 +448,43 @@ export function ProfileScreen({ username }: { username: string }) {
     !hasCursusAccess && piscineTimer.running
       ? piscineTimer.remainingDays ?? 0
       : '∞';
+  const piscineStartedAt = piscineTimer.startedAt
+    ? Date.parse(piscineTimer.startedAt)
+    : Number.NaN;
+  const piscineEffectiveEndsAt = piscineTimer.effectiveEndsAt
+    ? Date.parse(piscineTimer.effectiveEndsAt)
+    : Number.NaN;
+  const piscineTotalMilliseconds =
+    piscineEffectiveEndsAt - piscineStartedAt;
+  const piscineRemainingRatio =
+    piscineTimer.running &&
+    Number.isFinite(piscineTotalMilliseconds) &&
+    piscineTotalMilliseconds > 0
+      ? Math.max(
+          0,
+          Math.min(
+            1,
+            (piscineEffectiveEndsAt - Date.now()) /
+              piscineTotalMilliseconds,
+          ),
+        )
+      : piscineTimer.running
+        ? 0
+        : 1;
+  const piscineClockLow =
+    !hasCursusAccess &&
+    piscineTimer.running &&
+    piscineRemainingRatio <= 0.25;
+  const piscineClockUrgent =
+    piscineClockLow && (piscineTimer.remainingDays ?? 0) <= 1;
+  const piscineClockStopped =
+    !hasCursusAccess && !piscineTimer.running && !piscineTimer.expired;
+  const piscineClockStyle = {
+    '--piscine-clock-progress': `${Math.max(
+      piscineTimer.running ? 5 : 360,
+      piscineRemainingRatio * 360,
+    )}deg`,
+  } as CSSProperties;
   const enrolled = data.enrollments.filter((e) => e.scope === scope);
   const pendingEnrollments = enrolled.filter((item) => !item.submitted);
   const passed = projects.filter(
@@ -503,7 +540,7 @@ export function ProfileScreen({ username }: { username: string }) {
   ].sort((a, b) => b.date.localeCompare(a.date));
 
   async function claimEvaluation(id: string) {
-    if (claiming) return;
+    if (claiming || data!.viewerPiscineReadOnly) return;
     setClaiming(id);
     try {
       await requestJson(`/api/evaluation-requests/${encodeURIComponent(id)}`, {
@@ -639,7 +676,7 @@ export function ProfileScreen({ username }: { username: string }) {
             </div>
           </article>
           <article
-            className={`profile42-pace${hasCursusAccess ? '' : ' profile42-pace-pool'}${piscineTimer.expired ? ' profile42-pace-expired' : ''}`}
+            className={`profile42-pace${hasCursusAccess ? '' : ' profile42-pace-pool'}${piscineClockLow ? ' profile42-pace-clock-low' : ''}${piscineClockUrgent ? ' profile42-pace-clock-urgent' : ''}${piscineClockStopped ? ' profile42-pace-clock-stopped' : ''}${piscineTimer.expired ? ' profile42-pace-expired' : ''}`}
           >
             {hasCursusAccess ? (
               <div className="profile42-pace-title">
@@ -650,7 +687,18 @@ export function ProfileScreen({ username }: { username: string }) {
                 </strong>
               </div>
             ) : null}
-            <div className="profile42-blackhole">
+            <div
+              aria-label={
+                hasCursusAccess
+                  ? 'Common Core temposu'
+                  : piscineTimer.running
+                  ? `Havuz süresinin yüzde ${Math.round(piscineRemainingRatio * 100)} kadarlık kısmı kaldı`
+                  : 'Havuz durduruldu, süre sonsuz'
+              }
+              className="profile42-blackhole"
+              role="img"
+              style={hasCursusAccess ? undefined : piscineClockStyle}
+            >
               <strong>{piscineDays}</strong>
               <span>days</span>
             </div>
@@ -767,7 +815,7 @@ export function ProfileScreen({ username }: { username: string }) {
                           <span className="agenda-open-state">AÇIK</span>
                         ) : (
                           <Button
-                            disabled={claiming !== null}
+                            disabled={claiming !== null || data.viewerPiscineReadOnly}
                             onClick={() =>
                               void claimEvaluation(item.requestId!)
                             }

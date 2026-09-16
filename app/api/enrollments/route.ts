@@ -5,11 +5,19 @@ import { getUserProgress } from '@/lib/server/progress';
 import { cursusProjectId } from '@/lib/curriculum-data';
 import { projectInfo } from '@/lib/project-reviews';
 import { consumeRateLimit } from '@/lib/server/rate-limit';
+import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
 export const dynamic = 'force-dynamic';
 export function POST(request: Request) {
   return profileApi(request, async (user) => {
     const body = await smallJson(request);
     if (typeof body.scope !== 'string' || typeof body.projectId !== 'string' || !projectInfo(body.scope, body.projectId)) throw new ProfileError('Bilinmeyen proje.', 400);
+    if (body.scope === 'piscine') {
+      try { await ensurePiscineWriteAccess(user.id); }
+      catch (error) {
+        if (error instanceof PiscineReadOnlyError) throw new ProfileError(error.message, 409);
+        throw error;
+      }
+    }
     const limit = await consumeRateLimit('enrollment', user.id, 40, 60 * 60 * 1000);
     if (!limit.allowed) throw new ProfileError('Çok fazla proje kayıt işlemi yaptın. Bir süre bekleyip tekrar dene.', 429);
     const data = await getUserProgress(user.id);
@@ -33,6 +41,13 @@ export function DELETE(request: Request) {
   return profileApi(request, async (user) => {
     const body = await smallJson(request);
     if (typeof body.scope !== 'string' || typeof body.projectId !== 'string' || !projectInfo(body.scope, body.projectId)) throw new ProfileError('Bilinmeyen proje.', 400);
+    if (body.scope === 'piscine') {
+      try { await ensurePiscineWriteAccess(user.id); }
+      catch (error) {
+        if (error instanceof PiscineReadOnlyError) throw new ProfileError(error.message, 409);
+        throw error;
+      }
+    }
     const limit = await consumeRateLimit('enrollment', user.id, 40, 60 * 60 * 1000);
     if (!limit.allowed) throw new ProfileError('Çok fazla proje kayıt işlemi yaptın. Bir süre bekleyip tekrar dene.', 429);
     const db = getDb();

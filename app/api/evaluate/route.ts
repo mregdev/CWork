@@ -9,6 +9,7 @@ import {
 } from '@/lib/server/evaluations';
 import { consumeRateLimit } from '@/lib/server/rate-limit';
 import { jsonError, rateLimitError } from '@/lib/server/responses';
+import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,7 @@ export async function POST(request: Request) {
 
   let lock: string | null = null;
   try {
+    await ensurePiscineWriteAccess(user.id);
     const reader = request.body?.getReader();
     if (!reader) return jsonError('Teslim boş.', 400);
     const chunks: Uint8Array[] = [];
@@ -107,6 +109,7 @@ export async function POST(request: Request) {
     return Response.json(applyFeedbackLevel(runnerBody, attempt));
   }
   catch (error) {
+    if (error instanceof PiscineReadOnlyError) return jsonError(error.message, 409);
     if (error instanceof SubmissionNotAllowedError) return jsonError(error.message, 400);
     console.error('Evaluation service error:', error);
     return jsonError('Değerlendirme kaydı doğrulanamadı. Yeniden teslim etmeden önce sayfayı yenileyip geçmişini kontrol et.', 503);

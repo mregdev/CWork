@@ -34,12 +34,13 @@ export async function PATCH(request: Request, context: Context) {
   const [target, clock, current] = await Promise.all([
     db
       .prepare(`SELECT id, display_name AS displayName,
+        EXISTS(SELECT 1 FROM piscine_cycle_members m WHERE m.user_id=users.id) AS piscineMember,
         EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id
           AND p.scope = 'cursus' AND p.item_id = 'm0'
           AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess
         FROM users WHERE id = ?`)
       .bind(id)
-      .first<{ id: string; displayName: string; cursusAccess: number | boolean }>(),
+      .first<{ id: string; displayName: string; piscineMember: number | boolean; cursusAccess: number | boolean }>(),
     readPiscineClock(),
     db
       .prepare('SELECT extra_days AS extraDays FROM piscine_time_adjustments WHERE user_id = ?')
@@ -47,25 +48,30 @@ export async function PATCH(request: Request, context: Context) {
       .first<{ extraDays: number }>(),
   ]);
   if (!target) return jsonError('Kullanıcı bulunamadı.', 404);
+  if (!target.piscineMember)
+    return jsonError('Kullanıcı mevcut havuz turunun katılımcısı değil.', 409);
   if (target.cursusAccess)
     return jsonError('Common Core öğrencilerine havuz günü uygulanamaz.', 409);
   if (!clock.active)
     return jsonError('Gün değiştirmek için önce havuzu başlatmalısın.', 409);
+  if (clock.resultsPublishedAt)
+    return jsonError('Yayımlanmış bir havuzun süresi değiştirilemez. Yeni tur başlatabilirsin.', 409);
 
   const extraDays = Number(current?.extraDays ?? 0) + deltaDays;
   if (extraDays < -3650 || extraDays > 3650)
     return jsonError('Kullanıcının toplam gün farkı -3650 ile 3650 arasında kalmalıdır.', 400);
   const now = new Date().toISOString();
-  await db
-    .prepare(`INSERT INTO piscine_time_adjustments (
-      user_id, extra_days, updated_at, updated_by
-    ) VALUES (?, ?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET
-      extra_days = excluded.extra_days,
-      updated_at = excluded.updated_at,
-      updated_by = excluded.updated_by`)
-    .bind(id, extraDays, now, admin.id)
-    .run();
+  await db.batch([
+    db.prepare(`INSERT INTO piscine_time_adjustments (
+        user_id, extra_days, updated_at, updated_by
+      ) VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        extra_days = excluded.extra_days,
+        updated_at = excluded.updated_at,
+        updated_by = excluded.updated_by`)
+      .bind(id, extraDays, now, admin.id),
+    db.prepare('DELETE FROM piscine_results WHERE user_id=?').bind(id),
+  ]);
 
   return Response.json({
     ok: true,

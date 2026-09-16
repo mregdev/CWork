@@ -123,6 +123,7 @@ export type EvaluationRequestSummary = {
 export type DailyLogtime = { date: string; seconds: number };
 export type ProfileData = {
   viewerId: string;
+  viewerPiscineReadOnly: boolean;
   profile: PublicProfile;
   marks: Mark[];
   assignments: ReviewAssignment[];
