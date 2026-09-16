@@ -58,7 +58,7 @@ Kurulum Windows sürümü ve WSL2'yi denetler; Node.js, Git, Caddy, WireGuard, U
 
 WSL özellikleri ilk kez etkinleştiriliyorsa kurulum `3010` koduyla yeniden başlatma ister. VDS'yi yeniden başlatıp aynı komutu tekrar çalıştırın.
 
-Site `CWork-Yonetim.cmd` ile açılan basit Windows yönetim uygulamasına bağlı çalışır. Uygulamadan **Siteyi Başlat** düğmesini kullandıktan sonra pencereyi açık bırakın. Pencereyi kapatmak web uygulamasını, test motorunu ve Caddy'yi kapatır; WireGuard VPN servisi açık kalır. Sunucu yeniden başlatılırsa yönetim uygulamasını yeniden açıp siteyi başlatın.
+Site `CWork-Yonetim.cmd` ile açılan `CWork53Manager.exe` Windows uygulamasına bağlı çalışır. İlk açılışta EXE, Windows Server'ın yerleşik .NET Framework bileşeniyle otomatik hazırlanır; Visual Studio veya ayrı bir SDK gerekmez. Uygulamadan **Siteyi Başlat** düğmesini kullandıktan sonra pencereyi açık bırakın. Pencereyi kapatmak web uygulamasını, test motorunu ve Caddy'yi kapatır; WireGuard VPN servisi açık kalır. Sunucu yeniden başlatılırsa yönetim uygulamasını yeniden açıp siteyi başlatın.
 
 ## 5. Kendinize ve arkadaşlarınıza VPN erişimi verme
 

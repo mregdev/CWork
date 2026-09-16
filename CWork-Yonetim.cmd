@@ -10,5 +10,7 @@ if errorlevel 1 (
   exit /b
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0deploy\windows-vds\manager-ui-launcher.ps1"
-exit /b %errorlevel%
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0deploy\windows-vds\build-manager.ps1" -Launch
+set "CWORK53_EXIT=%errorlevel%"
+if not "%CWORK53_EXIT%"=="0" pause
+exit /b %CWORK53_EXIT%

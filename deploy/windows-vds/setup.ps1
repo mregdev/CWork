@@ -379,7 +379,7 @@ try {
 
     [void](Disable-CWorkStartupTask)
     if (-not $SkipStart) {
-        Write-Host 'Siteyi acmak icin CWork-Yonetim.cmd dosyasini acik tutup 1 numarali secenegi kullanin.' -ForegroundColor Cyan
+        Write-Host 'Siteyi acmak icin CWork-Yonetim.cmd uygulamasini acik tutup Siteyi Baslat dugmesini kullanin.' -ForegroundColor Cyan
     }
 
     Write-Host ''
