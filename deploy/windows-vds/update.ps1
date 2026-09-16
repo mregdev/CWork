@@ -6,54 +6,101 @@ Assert-CWorkAdministrator
 $root = Get-CWorkRoot
 [void](Disable-CWorkStartupTask)
 Set-Location -LiteralPath $root
+
 if (-not (Test-Path -LiteralPath (Join-Path $root '.git') -PathType Container)) {
-    throw 'Bu kurulum GitHub klonu degil. Guncelleme icin projeyi VDSye private GitHub reposundan git clone ile kurun.'
+    throw 'Bu kurulum GitHub klonu degil.'
 }
 if (& git.exe status --porcelain --untracked-files=normal) {
-    throw 'VDS kaynak klasorunde yerel degisiklik var. Guncelleme bunlarin uzerine yazmamak icin durduruldu.'
+    throw 'VDS kaynak klasorunde yerel degisiklik var. Guncelleme guvenlik icin durduruldu.'
 }
 
-Write-Host 'GitHub degisiklikleri kontrol ediliyor...'
+Write-Host 'GitHub kontrol ediliyor...'
 & git.exe fetch --prune origin $Branch
 if ($LASTEXITCODE -ne 0) { throw 'GitHub deposuna erisilemedi.' }
-$current = (& git.exe rev-parse HEAD).Trim()
+$beforePull = (& git.exe rev-parse HEAD).Trim()
 $remote = (& git.exe rev-parse "origin/$Branch").Trim()
-$sourceChanged = $current -ne $remote
-if ($sourceChanged) {
-    & git.exe merge-base --is-ancestor $current $remote
-    if ($LASTEXITCODE -ne 0) { throw 'Uzak dal ileri-sarma degil. Sunucuda otomatik birlestirme yapilmadi.' }
+if ($beforePull -ne $remote) {
+    & git.exe merge-base --is-ancestor $beforePull $remote
+    if ($LASTEXITCODE -ne 0) { throw 'Uzak dal ileri-sarma degil; otomatik birlestirme yapilmadi.' }
+    & git.exe pull --ff-only origin $Branch
+    if ($LASTEXITCODE -ne 0) { throw 'Kod guncellemesi indirilemedi.' }
+    Write-Host "Kod alindi: $($beforePull.Substring(0,7)) -> $($remote.Substring(0,7))" -ForegroundColor Green
 } else {
-    Write-Host 'Kaynak kod guncel; uretim derlemesi yine de yenilenecek.' -ForegroundColor DarkCyan
+    Write-Host 'Kod zaten guncel.' -ForegroundColor DarkCyan
 }
 
-# npm ve dist klasorleri calisan Node islemleri tarafindan kilitlenebilir. Ayrica
-# yalnizca start.ps1 cagirmak, mevcut islemler saglikliysa eski derlemeyi acik
-# birakiyordu. Her guncellemede once servisleri durdurup dist'i yeniden uret.
+$targetCommit = (& git.exe rev-parse HEAD).Trim()
+$buildStatePath = Join-Path $root '.vds\build-state.json'
+$builtCommit = ''
+if (Test-Path -LiteralPath $buildStatePath -PathType Leaf) {
+    try { $builtCommit = [string]((Get-Content -LiteralPath $buildStatePath -Raw | ConvertFrom-Json).commit) } catch {}
+}
+$distReady = Test-Path -LiteralPath (Join-Path $root 'dist\server\wrangler.json') -PathType Leaf
+$fullBuild = -not $distReady -or -not $builtCommit
+$changedPaths = @()
+if (-not $fullBuild -and $builtCommit -ne $targetCommit) {
+    & git.exe cat-file -e "$builtCommit`^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        $fullBuild = $true
+    } else {
+        & git.exe merge-base --is-ancestor $builtCommit $targetCommit
+        if ($LASTEXITCODE -ne 0) {
+            $fullBuild = $true
+        } else {
+            $changedPaths = @(& git.exe diff --name-only $builtCommit $targetCommit)
+        }
+    }
+}
+
+$applicationRoots = @('app/', 'components/', 'db/', 'drizzle/', 'hooks/', 'lib/', 'public/', 'tools/')
+$applicationFiles = @('components.json', 'next.config.ts', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'wrangler.jsonc')
+$applicationChanged = $fullBuild -or @($changedPaths | Where-Object {
+    $path = ([string]$_).Replace('\', '/')
+    $applicationFiles -contains $path -or @($applicationRoots | Where-Object { $path.StartsWith($_) }).Count -gt 0
+}).Count -gt 0
+$dependenciesChanged = -not (Test-Path -LiteralPath (Join-Path $root 'node_modules') -PathType Container) -or
+    $fullBuild -or @($changedPaths | Where-Object { $_ -in @('package.json', 'package-lock.json') }).Count -gt 0
+$migrationsChanged = $fullBuild -or @($changedPaths | Where-Object { ([string]$_).Replace('\', '/').StartsWith('drizzle/') }).Count -gt 0
+
+if (-not $applicationChanged) {
+    [pscustomobject]@{ commit = $targetCommit; builtAt = (Get-Date).ToUniversalTime().ToString('o') } |
+        ConvertTo-Json | Set-Content -LiteralPath $buildStatePath -Encoding UTF8
+    Write-Host 'Yalnizca yonetim veya dokuman dosyalari degisti; site derlemesi gerekmedi.' -ForegroundColor Green
+    return
+}
+
 $wasRunning = [bool](Get-CWorkState)
-if ($wasRunning) { & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet }
+if ($wasRunning) {
+    Write-Host 'Calisan site yeni derleme icin durduruluyor...'
+    & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet
+}
 
 try {
-    & (Join-Path $PSScriptRoot 'backup.ps1')
-    if ($sourceChanged) {
-        & git.exe pull --ff-only origin $Branch
-        if ($LASTEXITCODE -ne 0) { throw 'Kod guncellemesi indirilemedi.' }
+    if ($dependenciesChanged) {
+        Write-Host 'Paketler degisti; npm bagimliliklari yenileniyor...'
+        Install-CWorkNpmDependencies -RootPath $root
+    } else {
+        Write-Host 'Paketler degismedi; npm kurulumu atlandi.' -ForegroundColor DarkCyan
     }
-    Install-CWorkNpmDependencies -RootPath $root
+    Write-Host 'Uygulama degisiklikleri derleniyor...'
     & npm.cmd run build:vds
     if ($LASTEXITCODE -ne 0) { throw 'Yeni surum derlenemedi; loglari inceleyin.' }
-    & npm.cmd run db:migrate
-    if ($LASTEXITCODE -ne 0) { throw 'Veritabani migrasyonu basarisiz.' }
-    & (Join-Path $PSScriptRoot 'start.ps1') -Quiet
-    if ($sourceChanged) {
-        Write-Host "Guncelleme tamamlandi: $($current.Substring(0,7)) -> $($remote.Substring(0,7))" -ForegroundColor Green
+    if ($migrationsChanged) {
+        Write-Host 'Veritabani gecisleri uygulaniyor...'
+        & npm.cmd run db:migrate
+        if ($LASTEXITCODE -ne 0) { throw 'Veritabani migrasyonu basarisiz.' }
     } else {
-        Write-Host "Uretim derlemesi yenilendi: $($current.Substring(0,7))" -ForegroundColor Green
+        Write-Host 'Veritabani degisikligi yok; migrasyon atlandi.' -ForegroundColor DarkCyan
     }
+    [pscustomobject]@{ commit = $targetCommit; builtAt = (Get-Date).ToUniversalTime().ToString('o') } |
+        ConvertTo-Json | Set-Content -LiteralPath $buildStatePath -Encoding UTF8
+    if ($wasRunning) { & (Join-Path $PSScriptRoot 'start.ps1') -Quiet }
+    Write-Host 'Guncelleme hazir.' -ForegroundColor Green
 } catch {
-    Write-Error 'Yeni surum baslatilamadi. Veriler silinmedi; son yedek backups klasorundedir.'
+    Write-Error 'Guncelleme tamamlanamadi; veriler silinmedi.'
     if ($wasRunning) {
         try { & (Join-Path $PSScriptRoot 'start.ps1') -Quiet } catch {
-            Write-Warning 'Onceki derleme de yeniden baslatilamadi. Log klasorunu kontrol edin.'
+            Write-Warning 'Site yeniden acilamadi. Loglari kontrol edin.'
         }
     }
     throw

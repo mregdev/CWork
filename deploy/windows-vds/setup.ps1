@@ -316,6 +316,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Uretim derlemesi basarisiz.' }
     & npm.cmd run db:migrate
     if ($LASTEXITCODE -ne 0) { throw 'Yerel veritabani migrasyonu basarisiz.' }
+    $installedCommit = ''
+    if (Test-Path -LiteralPath (Join-Path $root '.git') -PathType Container) {
+        $installedCommit = [string](& git.exe -C $root rev-parse HEAD 2>$null | Select-Object -First 1)
+    }
+    if ($installedCommit) {
+        [pscustomobject]@{ commit = $installedCommit.Trim(); builtAt = (Get-Date).ToUniversalTime().ToString('o') } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $vds 'build-state.json') -Encoding UTF8
+    }
 
     $tokenPath = Join-Path $vds 'setup-token.txt'
     if (-not (Test-Path -LiteralPath $tokenPath -PathType Leaf)) {

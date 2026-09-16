@@ -58,7 +58,7 @@ Kurulum Windows sürümü ve WSL2'yi denetler; Node.js, Git, Caddy, WireGuard, U
 
 WSL özellikleri ilk kez etkinleştiriliyorsa kurulum `3010` koduyla yeniden başlatma ister. VDS'yi yeniden başlatıp aynı komutu tekrar çalıştırın.
 
-Site `CWork-Yonetim.cmd` penceresine bağlı çalışır. Yönetim ekranından **Siteyi başlat** seçeneğini kullandıktan sonra bu pencereyi açık bırakın. Menüden çıkmak veya pencereyi `X` ile kapatmak web uygulamasını, test motorunu ve Caddy'yi kapatır; WireGuard VPN servisi açık kalır. Sunucu yeniden başlatılırsa yönetim dosyasını yeniden açıp siteyi başlatın.
+Site `CWork-Yonetim.cmd` ile açılan basit Windows yönetim uygulamasına bağlı çalışır. Uygulamadan **Siteyi Başlat** düğmesini kullandıktan sonra pencereyi açık bırakın. Pencereyi kapatmak web uygulamasını, test motorunu ve Caddy'yi kapatır; WireGuard VPN servisi açık kalır. Sunucu yeniden başlatılırsa yönetim uygulamasını yeniden açıp siteyi başlatın.
 
 ## 5. Kendinize ve arkadaşlarınıza VPN erişimi verme
 
@@ -82,11 +82,11 @@ Kurulum sonunda ilk yönetici anahtarı gösterilir ve `.vds\setup-token.txt` i�
 
 Kod üzerinde kendi bilgisayarınızda çalışın ve değişiklikleri private GitHub reposunun `main` dalına pushlayın. VDS kaynaklarında doğrudan değişiklik yapmayın.
 
-`CWork-Yonetim.cmd` içindeki **GitHubdan güncelle / yeniden derle** seçeneği; yerel değişiklikleri denetler, verileri yedekler, varsa yeni kodu çeker, kaynak güncel olsa bile üretim derlemesini yeniler ve başarılıysa siteyi yeniden açar. VDS deploy key'ine yazma yetkisi vermeyin.
+Yönetim uygulamasındaki **Güncellemeleri Uygula** düğmesi varsa yeni kodu GitHub'dan çeker. Yalnızca site kaynakları değiştiyse derleme, paket dosyaları değiştiyse `npm ci`, migration dosyaları değiştiyse veritabanı geçişi çalışır. Otomatik yedek alınmaz; gerektiğinde **Elle Yedek Al** düğmesini kullanın. VDS deploy key'ine yazma yetkisi vermeyin.
 
 ## 8. Yönetim dosyaları
 
-- `CWork-Yonetim.cmd`: Durumu gösteren ana yönetim ekranıdır. Başlatma, durdurma, yeniden başlatma, GitHub güncellemesi, yedekleme, VPN kullanıcı yönetimi ve loglara erişim bu tek menüden yapılır.
+- `CWork-Yonetim.cmd`: Durum kartlarını, canlı işlem günlüğünü ve bütün yönetim düğmelerini içeren Windows uygulamasını açar.
 - `Kurulum.ps1`: Yalnızca ilk kurulum veya kurulum onarımı için kullanılır.
 - Gelişmiş PowerShell yardımcıları `deploy\windows-vds` klasöründe tutulur; normal kullanımda doğrudan açılmaları gerekmez.
 

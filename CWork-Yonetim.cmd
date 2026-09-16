@@ -10,5 +10,5 @@ if errorlevel 1 (
   exit /b
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0deploy\windows-vds\manage.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0deploy\windows-vds\manager-ui-launcher.ps1"
 exit /b %errorlevel%
