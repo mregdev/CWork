@@ -218,7 +218,11 @@ export function ProjectWorkspace({
     (enrollment?.submitted && latest && evaluationRequest?.status !== 'completed'),
   );
   const rawScore = result?.score ?? latest?.combinedScore ?? latest?.score ?? effectiveGrade?.score ?? null;
-  const score = awaitingPeer ? null : rawScore;
+  const score = enrollment && !enrollment.submitted
+    ? null
+    : awaitingPeer
+      ? null
+      : rawScore;
   const adminAutomatedScore = awaitingPeer && viewingAnother && user?.role === 'owner'
     ? latest?.score ?? null
     : null;
@@ -439,12 +443,12 @@ export function ProjectWorkspace({
                     ? 'SUCCESS'
                     : 'FAILED'}
               </span>
-              <strong>
-                {score ?? '—'}
-                {score !== null ? (
+              {score !== null ? (
+                <strong>
+                  {score}
                   <small>/{displayed?.maxScore ?? policy.maxScore}</small>
-                ) : null}
-              </strong>
+                </strong>
+              ) : null}
               <p>
                 {enrollmentLocked && !viewingAnother && !enrollment
                   ? 'Önceki proje koşulu tamamlanmadı'
@@ -487,7 +491,7 @@ export function ProjectWorkspace({
               <dl className="project-evaluation-metrics">
                 <div><dt>SİSTEM PUANI</dt><dd>{evaluationSummary.automatedScore ?? '—'}/100</dd></div>
                 <div><dt>AKRAN PUANI</dt><dd>{evaluationSummary.peerScore ?? '—'}/100</dd></div>
-                <div><dt>NİHAİ SONUÇ</dt><dd>{evaluationSummary.finalScore ?? '—'}/100</dd></div>
+                <div className={`final-result ${evaluationSummary.finalOutcome ?? 'waiting'}`}><dt>NİHAİ SONUÇ</dt><dd>{evaluationSummary.finalScore ?? '—'}/100</dd></div>
                 <div><dt>KONTROL</dt><dd>{evaluationSummary.checkedCriteria}/{evaluationSummary.totalCriteria}</dd></div>
               </dl>
             ) : null}

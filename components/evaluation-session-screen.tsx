@@ -32,6 +32,7 @@ export type EvaluationSessionSummary = {
   automatedScore: number | null;
   peerScore: number | null;
   finalScore: number | null;
+  finalOutcome: 'passed' | 'revision' | null;
   checkedCriteria: number;
   totalCriteria: number;
   completed: boolean;
@@ -81,6 +82,7 @@ export function EvaluationSessionScreen({
       automatedScore: data.session.automatedScore,
       peerScore: completed ? data.review.score : null,
       finalScore: completed ? data.session.finalScore : null,
+      finalOutcome: completed ? data.session.finalOutcome : null,
       checkedCriteria: data.review.rubric.criteria.filter(
         (criterion) => data.review.answers?.[criterion.id],
       ).length,

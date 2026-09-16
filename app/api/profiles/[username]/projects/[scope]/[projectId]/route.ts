@@ -20,7 +20,7 @@ export async function GET(request: Request, context: { params: Promise<{ usernam
       : reviews.filter((review) => review.reviewer_id === user.id);
     const visibleReviews = user.role === 'owner'
       ? participantReviews
-      : participantReviews.map((review) => review.feedback_at
+      : participantReviews.map((review) => review.feedback_at || review.decisionFinalized
           ? review
           : { ...review, score: null, answers: null });
     return { viewerId: user.id, viewerRole: user.role, profile, project, scope, projectId,

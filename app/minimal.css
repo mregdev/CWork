@@ -1802,7 +1802,8 @@ body {
   padding: 18px;
 }
 .project-score-card {
-  top: 78px;
+  position: static;
+  top: auto;
   min-height: 0;
   padding: 18px;
 }
@@ -1924,6 +1925,9 @@ body {
 .project-evaluation-metrics > div:last-child { border-bottom: 0; }
 .project-evaluation-metrics dt { color: var(--muted-foreground); font: 8px var(--font-geist-mono), monospace; letter-spacing: .07em; }
 .project-evaluation-metrics dd { color: var(--primary); font: 700 11px var(--font-geist-mono), monospace; }
+.project-evaluation-metrics .final-result dd { font-size: 14px; font-weight: 900; }
+.project-evaluation-metrics .final-result.passed dd { color: var(--passed); }
+.project-evaluation-metrics .final-result.revision dd { color: #e3a12d; }
 .project-score-card.passed .project-evaluation-metrics > div { background: var(--panel-deep); color: var(--foreground); }
 .project-score-card.passed .project-evaluation-metrics dt { color: var(--muted-foreground); }
 .project-completed-status { display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--passed); background: color-mix(in srgb, var(--passed) 8%, var(--card)); color: var(--passed); font-size: 12px; font-weight: 650; }
@@ -2172,6 +2176,19 @@ body {
 .embedded-peer-list article > p,
 .embedded-peer-list article > a { grid-column: 1 / -1; margin: 4px 0 0; }
 .embedded-peer-list article > a { color: var(--primary); }
+.embedded-owner-comment {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0 28px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--primary);
+  background: var(--panel-deep);
+}
+.embedded-owner-comment > span { display: flex; align-items: baseline; gap: 7px; }
+.embedded-owner-comment > span > strong { margin-left: auto; color: var(--primary); }
+.embedded-owner-comment > p { margin: 0; }
+.embedded-owner-comment.legacy > p { color: var(--muted-foreground); font-style: italic; }
 .embedded-moderation { display: grid; gap: 3px; padding: 9px 11px; border-left: 3px solid var(--revision); }
 .embedded-moderation strong { color: var(--revision); }
 @media (max-width: 620px) {

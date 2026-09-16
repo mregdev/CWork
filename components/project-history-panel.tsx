@@ -79,6 +79,8 @@ export function ProjectHistoryPanel({
       {data && !marks.length ? <p className="embedded-history-state"><Clock3 /> Henüz bir deneme yok.</p> : null}
       {marks.map((mark) => {
         const pending = mark.evaluationPending || mark.id === pendingEvaluationId;
+        const withdrawn = mark.reviewer === 'Öğrenci' &&
+          mark.summary === 'Proje kaydı öğrenci tarafından bırakıldı.';
         const reviews = data?.reviews.filter((review) => review.evaluation_id === mark.id) ?? [];
         const failed = mark.details?.results.filter((result) => result.status === 'failed') ?? [];
         const canViewArchive = data?.viewerRole === 'owner';
@@ -102,7 +104,9 @@ export function ProjectHistoryPanel({
             </summary>
             <div className="embedded-attempt-body">
               <p>
-                {pending && !showPendingAutomatedScore
+                {withdrawn
+                  ? 'Bu proje öğrenci tarafından bırakıldı.'
+                  : pending && !showPendingAutomatedScore
                   ? 'Otomatik test tamamlandı. Nihai sonuç için değerlendirici ve proje sahibinin mesajları bekleniyor.'
                   : mark.summary}
               </p>
@@ -119,7 +123,7 @@ export function ProjectHistoryPanel({
                   {failed.map((result) => <p key={result.id}><strong>{result.id}</strong> · {result.message}</p>)}
                 </details>
               ) : null}
-              <div className="embedded-peer-list">
+              {!withdrawn ? <div className="embedded-peer-list">
                 <strong>Akran değerlendirmesi</strong>
                 {!reviews.length ? <span>Henüz değerlendirme yok.</span> : null}
                 {reviews.map((review) => {
@@ -140,11 +144,28 @@ export function ProjectHistoryPanel({
                         ? 'Proje sahibinin mesajı bekleniyor'
                         : `${review.score ?? '—'}/100`}</strong>
                     {review.reviewer_comment ? <p>{review.reviewer_comment}</p> : null}
-                    {review.student_comment ? <p><b>Proje sahibinin mesajı:</b> {review.student_comment}</p> : null}
+                    {review.feedback_at ? (
+                      <div className="embedded-owner-comment">
+                        <span>
+                          <b>{data?.profile.displayName ?? 'Proje sahibi'}</b>
+                          <small>@{data?.profile.username} · proje sahibi</small>
+                          {review.feedback_rating !== null ? <strong>{review.feedback_rating}/5</strong> : null}
+                        </span>
+                        <p>{review.student_comment || 'Proje sahibi açıklama bırakmadı.'}</p>
+                      </div>
+                    ) : review.decisionFinalized ? (
+                      <div className="embedded-owner-comment legacy">
+                        <span>
+                          <b>{data?.profile.displayName ?? 'Proje sahibi'}</b>
+                          <small>@{data?.profile.username} · proje sahibi</small>
+                        </span>
+                        <p>Bu değerlendirme, proje sahibi açıklamasının zorunlu olmadığı önceki sistemde tamamlandı.</p>
+                      </div>
+                    ) : null}
                     {canOpenSession ? <Link href={`${data && data.viewerId === data.profile.id ? `/projects/${scope}/${encodeURIComponent(projectId)}` : `/profiles/${encodeURIComponent(username)}/projects/${scope}/${encodeURIComponent(projectId)}`}?evaluation=${encodeURIComponent(review.sessionId!)}#evaluation-${encodeURIComponent(review.sessionId!)}`}>{review.status === 'completed' && !conversationCompleted && data && data.viewerId === data.profile.id ? 'Mesajını yaz ve değerlendirmeyi tamamla' : 'Proje detayında değerlendirmeyi aç'}</Link> : null}
                   </article>;
                 })}
-              </div>
+              </div> : null}
             </div>
           </details>
         );
