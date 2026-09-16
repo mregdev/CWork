@@ -23,7 +23,6 @@ import Image from 'next/image';
 
 import { AppShell } from '@/components/app-shell';
 import { MemberAvatar } from '@/components/member-avatar';
-import { evaluationLabel } from '@/lib/evaluation-label';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -46,10 +45,7 @@ import {
   type ProgressStatus,
   cursusProjectId,
 } from '@/lib/curriculum-data';
-import type {
-  AutomatedEvaluationResult,
-  EvaluationStage,
-} from '@/lib/evaluator-types';
+import type { AutomatedEvaluationResult } from '@/lib/evaluator-types';
 import type { Experience } from '@/lib/experience';
 import { ApiError, requestJson } from '@/lib/client-api';
 import { projectEvaluationHref, projectHref } from '@/lib/project-reviews';
@@ -552,17 +548,6 @@ function CursusRoadmap({
   );
 }
 
-const failureStageLabels: Record<EvaluationStage, string> = {
-  validation: 'Dosya doğrulama',
-  compile: 'Derleme',
-  rules: 'Kazanım kuralı',
-  review: 'Akran incelemesi',
-  link: 'Test programı',
-  runtime: 'Çalışma zamanı',
-  output: 'Davranış testi',
-  complete: 'Tamamlandı',
-};
-
 function formatDate(value: string | null) {
   if (!value) return 'Henüz değerlendirme yok';
   return new Intl.DateTimeFormat('tr-TR', {
@@ -670,9 +655,6 @@ export default function LearningWorkspace({
       setClaimingEvaluation(null);
     }
   }
-  const visibleEvaluations = data.evaluations.filter(
-    (evaluation) => evaluation.scope === evaluationScope,
-  );
   const visiblePeerHistory = data.reviewHistory.filter(
     (review) => review.scope === evaluationScope,
   );
@@ -1098,99 +1080,6 @@ export default function LearningWorkspace({
                 </div>
               )}
             </section>
-            <div className="evaluation-subheading">
-              <span className="section-kicker">PROJECT RESULTS</span>
-              <h3>Proje notları ve otomatik testler</h3>
-            </div>
-            {visibleEvaluations.length === 0 ? (
-              <div className="evaluation-empty">
-                <TerminalSquare />
-                <strong>Bu rotada henüz yakın tarihli değerlendirme yok</strong>
-                <p>
-                  Bu alan son 20 kaydı gösterir. Tüm denemelerine profilinden
-                  ulaşabilirsin.
-                </p>
-              </div>
-            ) : (
-              <div className="evaluation-list">
-                {visibleEvaluations.map((evaluation) => (
-                  <article
-                    className={`evaluation-row review-${evaluation.outcome}`}
-                    key={evaluation.id}
-                  >
-                    <div className="evaluation-score">
-                      <strong>
-                        {evaluation.evaluationPending ? '—' : evaluation.combinedScore ?? evaluation.score}
-                      </strong>
-                      <small>
-                        {evaluation.evaluationPending ? 'Bekleniyor' : `/100${evaluation.combinedScore !== null ? ' birleşik' : ''}`}
-                      </small>
-                    </div>
-                    <div>
-                      <span>
-                        {evaluation.item_id.toUpperCase()}{' '}
-                        {evaluation.exercise_id
-                          ? `/ ${evaluation.exercise_id}`
-                          : ''}
-                      </span>
-                      <strong>
-                        {evaluation.evaluationPending ? 'Değerlendirme mesajları bekleniyor' : evaluationLabel(
-                          evaluation.outcome,
-                          evaluation.details,
-                        )}
-                      </strong>
-                      <p>{evaluation.summary}</p>
-                      {evaluation.combinedScore !== null ? (
-                        <p className="combined-grade">
-                          Otomatik {evaluation.score} + akran{' '}
-                          {evaluation.peerScore} = {evaluation.combinedScore}
-                        </p>
-                      ) : null}
-                      {evaluation.details?.results.some(
-                        (exercise) => exercise.status === 'failed',
-                      ) ? (
-                        <details className="saved-feedback">
-                          <summary>
-                            Başarısız testler · deneme{' '}
-                            {evaluation.details.attempt}
-                          </summary>
-                          {evaluation.details.results
-                            .filter((exercise) => exercise.status === 'failed')
-                            .map((exercise) => (
-                              <p key={exercise.id}>
-                                <strong>
-                                  {exercise.id} ·{' '}
-                                  {failureStageLabels[exercise.stage]}
-                                </strong>{' '}
-                                {exercise.message}
-                              </p>
-                            ))}
-                        </details>
-                      ) : null}
-                    </div>
-                    <div>
-                      <time dateTime={evaluation.created_at}>
-                        {formatDate(evaluation.created_at)}
-                      </time>
-                      <Link
-                        className="evaluation-project-link"
-                        href={
-                          projectHref(
-                            user.username,
-                            evaluation.scope,
-                            evaluation.item_id,
-                          ) +
-                          '#attempt-' +
-                          evaluation.id
-                        }
-                      >
-                        Projeyi aç <ChevronRight />
-                      </Link>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
           </section>
         ) : null}
         {!projectGridView ? (

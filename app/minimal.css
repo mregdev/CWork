@@ -4258,16 +4258,18 @@ body {
   .evaluation-criterion-points { grid-column: 2; justify-self: start; }
 }
 
-/* The student directory is the ranking page. Keep it edge-to-edge so the
-   order is easy to scan and no second, hidden sidebar list is needed. */
+/* The student directory is the ranking page. Keep it aligned with the rest
+   of the application instead of pinning its content to the viewport edge. */
 .profiles-ranking-page {
   width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
   min-height: calc(100svh - 136px);
   background: var(--background);
 }
 .profiles-ranking-heading {
   margin: 0;
-  padding: 30px clamp(20px, 4vw, 56px) 24px;
+  padding: 4px 0 24px;
   border-bottom: 1px solid var(--border);
 }
 .profiles-ranking-heading p {
@@ -4278,6 +4280,8 @@ body {
   grid-template-columns: 1fr;
   gap: 0;
   width: 100%;
+  border: 1px solid var(--border);
+  border-top: 0;
 }
 .profiles-ranking .ranking-card {
   display: grid;
@@ -4285,25 +4289,46 @@ body {
   align-items: center;
   gap: 16px;
   min-height: 82px;
-  padding: 15px clamp(20px, 4vw, 56px);
+  padding: 15px 22px;
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
   background: var(--card);
 }
+.profiles-ranking .ranking-card:nth-child(1) {
+  --ranking-accent: #a88432;
+  background: color-mix(in srgb, var(--ranking-accent) 16%, var(--card));
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ranking-accent) 78%, transparent);
+}
+.profiles-ranking .ranking-card:nth-child(2) {
+  --ranking-accent: #8a9299;
+  background: color-mix(in srgb, var(--ranking-accent) 14%, var(--card));
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ranking-accent) 72%, transparent);
+}
 .profiles-ranking .ranking-card:hover,
 .profiles-ranking .ranking-card:focus-visible {
   background: var(--muted);
+}
+.profiles-ranking .ranking-card:nth-child(-n + 2):hover,
+.profiles-ranking .ranking-card:nth-child(-n + 2):focus-visible {
+  background: color-mix(in srgb, var(--ranking-accent) 22%, var(--card));
 }
 .profiles-ranking .ranking-position {
   color: var(--muted-foreground);
   font: 13px var(--font-geist-mono);
   font-weight: 500;
 }
+.profiles-ranking .ranking-card:nth-child(-n + 2) .ranking-position {
+  color: var(--ranking-accent);
+  font-weight: 700;
+}
 .profiles-ranking .ranking-card [data-slot='avatar'] {
   width: 42px;
   height: 42px;
   border-color: var(--primary);
+}
+.profiles-ranking .ranking-card:nth-child(-n + 2) [data-slot='avatar'] {
+  border-color: var(--ranking-accent);
 }
 .profiles-ranking .ranking-card > div {
   min-width: 0;

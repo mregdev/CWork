@@ -129,10 +129,14 @@ export function ProjectHistoryPanel({
                 {reviews.map((review) => {
                   const conversationCompleted = Boolean(review.feedback_at || review.decisionFinalized);
                   const canSeeScore = data?.viewerRole === 'owner' || conversationCompleted;
-                  const canOpenSession = Boolean(review.sessionId && data && (
-                    data.viewerRole === 'owner' || data.viewerId === data.profile.id ||
-                    review.reviewer_id === data.viewerId
-                  ));
+                  const awaitingOwnerReply = Boolean(
+                    review.status === 'completed' && !conversationCompleted && data &&
+                    data.viewerId === data.profile.id,
+                  );
+                  const awaitingReviewer = Boolean(
+                    review.status === 'pending' && data && review.reviewer_id === data.viewerId,
+                  );
+                  const canOpenSession = Boolean(review.sessionId && (awaitingOwnerReply || awaitingReviewer));
                   return <article key={review.id}>
                     <span>
                       <b>{review.reviewerName}</b>
@@ -162,7 +166,7 @@ export function ProjectHistoryPanel({
                         <p>Bu değerlendirme, proje sahibi açıklamasının zorunlu olmadığı önceki sistemde tamamlandı.</p>
                       </div>
                     ) : null}
-                    {canOpenSession ? <Link href={`${data && data.viewerId === data.profile.id ? `/projects/${scope}/${encodeURIComponent(projectId)}` : `/profiles/${encodeURIComponent(username)}/projects/${scope}/${encodeURIComponent(projectId)}`}?evaluation=${encodeURIComponent(review.sessionId!)}#evaluation-${encodeURIComponent(review.sessionId!)}`}>{review.status === 'completed' && !conversationCompleted && data && data.viewerId === data.profile.id ? 'Mesajını yaz ve değerlendirmeyi tamamla' : 'Proje detayında değerlendirmeyi aç'}</Link> : null}
+                    {canOpenSession ? <Link href={`${data && data.viewerId === data.profile.id ? `/projects/${scope}/${encodeURIComponent(projectId)}` : `/profiles/${encodeURIComponent(username)}/projects/${scope}/${encodeURIComponent(projectId)}`}?evaluation=${encodeURIComponent(review.sessionId!)}#evaluation-${encodeURIComponent(review.sessionId!)}`}>{awaitingOwnerReply ? 'Mesajını yaz ve değerlendirmeyi tamamla' : 'Değerlendirmeyi tamamla'}</Link> : null}
                   </article>;
                 })}
               </div> : null}

@@ -361,7 +361,7 @@ export function ProfilesScreen() {
     profiles: PublicProfile[];
   }>('/api/profiles');
   return (
-    <Frame fullWidth>
+    <Frame>
       <div className="profiles-ranking-page">
         <div className="people-heading profiles-ranking-heading">
           <span className="section-kicker">53 / RANKING</span>
