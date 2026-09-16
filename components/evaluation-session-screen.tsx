@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check, Clock3, ExternalLink, Eye, GitBranch, LockKeyhole, UsersRound } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Clock3, ExternalLink, Eye, GitBranch, LockKeyhole, MessageSquare } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
+import { MemberAvatar } from '@/components/member-avatar';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { ReviewForm } from '@/components/profile-screens';
@@ -20,7 +21,8 @@ type SessionData = {
     reviewerUsername: string; reviewerName: string; scope: 'piscine' | 'cursus';
     itemId: string; title: string; createdAt: string; claimedAt: string | null;
     completedAt: string | null; repositoryUrl: string | null; commitSha: string | null;
-    automatedScore: number | null;
+    automatedScore: number | null; finalScore: number | null;
+    finalOutcome: 'passed' | 'revision' | null;
   };
   review: PeerReview;
 };
@@ -51,37 +53,90 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
   const conversationCompleted = reviewSubmitted &&
     (Boolean(data.review.feedback_at) || data.review.decisionFinalized);
   const revealScores = adminReadOnly || conversationCompleted;
+  const checkedCriteria = data.review.rubric.criteria.filter(
+    (criterion) => data.review.answers?.[criterion.id],
+  ).length;
   const repositoryHref = data.session.repositoryUrl && data.session.commitSha
     ? `${data.session.repositoryUrl}/commit/${data.session.commitSha}`
     : data.session.repositoryUrl;
   return <AppShell>
     <main className="evaluation-session-page">
       <Link className="profile-back" href="/evaluations"><ArrowLeft /> Değerlendirmelere dön</Link>
-      <header className="evaluation-session-header">
-        <span className="section-kicker">PRIVATE EVALUATION / {data.session.scope.toUpperCase()}</span>
-        <h1>{data.session.title}</h1>
-        <p><strong>@{data.session.username}</strong> değerlendiriliyor · <strong>@{data.session.reviewerUsername}</strong> değerlendiriyor</p>
-        {repositoryHref ? <a className="evaluation-repository-link" href={repositoryHref} target="_blank" rel="noreferrer"><GitBranch /> GitHub reposunu aç{data.session.commitSha ? ` · ${data.session.commitSha.slice(0, 12)}` : ''}<ExternalLink /></a> : null}
-        {adminReadOnly && data.session.automatedScore !== null ? <span className="evaluation-admin-score"><Eye /> Test motoru notu · {data.session.automatedScore}/100</span> : null}
-        <b className={conversationCompleted ? 'completed' : 'active'}>{adminReadOnly ? <LockKeyhole /> : conversationCompleted ? <Check /> : <Clock3 />}{adminReadOnly ? 'ADMIN · SALT OKUNUR' : conversationCompleted ? 'Tamamlandı' : reviewSubmitted ? 'Proje sahibinin yanıtı bekleniyor' : 'Değerlendirme sürüyor'}</b>
-      </header>
-      {adminReadOnly ? <output className="admin-readonly-notice"><Eye aria-hidden="true" /> Bu oturumu yönetici olarak salt okunur görüntülüyorsun; puan, kutu ve yorum değiştirilemez.</output> : null}
-      <section className="evaluation-session-grid">
-        <article className="evaluation-defense-panel">
-          <header><UsersRound /><div><strong>Savunma ve teslim</strong><span>Değerlendirme bu oturumdaki GitHub teslimi üzerinden yapılır.</span></div></header>
-          {adminReadOnly ? <SubmissionArchive id={data.session.evaluationId} admin /> : <p className="evaluation-code-private"><LockKeyhole /> Teslim anındaki dahili kod arşivini yalnızca yönetici açabilir. Katılımcılar yukarıdaki GitHub deposunu kullanır.</p>}
-        </article>
-        <article className="evaluation-scale-panel">
-          {!reviewSubmitted && reviewer ? <ReviewForm review={data.review} feedback={false} saved={reload} /> : !reviewSubmitted && !adminReadOnly ?
-            <div className="evaluation-waiting"><Clock3 /><h2>Değerlendirici formu dolduruyor</h2><p>Sonuç gönderildiğinde puan ve açıklama burada görünecek.</p></div> : <>
-              <h2>{data.review.rubric.title}</h2>
-              {revealScores ? <><strong className="evaluation-final-score">{data.review.score === null ? '—' : data.review.score}/100</strong>
-              <div className="evaluation-readonly-checks">{data.review.rubric.criteria.map((criterion) => <p key={criterion.id}><b>{data.review.answers?.[criterion.id] ? '✓' : '×'}</b><span>{criterion.label}</span><small>{criterion.points} puan</small></p>)}</div></> : <div className="evaluation-waiting compact"><Clock3 /><h2>Not henüz açıklanmadı</h2><p>Proje sahibi de görüşme mesajını gönderdikten sonra bütün notlar görünecek.</p></div>}
-              <blockquote>{data.review.reviewer_comment ?? 'Değerlendirici henüz açıklama göndermedi.'}</blockquote>
-              {!adminReadOnly && data.viewerId === data.session.ownerId && !conversationCompleted ? <ReviewForm review={data.review} feedback saved={reload} /> : null}
-              {data.review.feedback_at ? <div className="evaluation-owner-feedback"><strong>Proje sahibinin mesajı · {data.review.feedback_rating}/5</strong><p>{data.review.student_comment}</p></div> : !conversationCompleted && !adminReadOnly && reviewer ? <div className="evaluation-waiting compact"><Clock3 /><p>Proje sahibinin görüşme mesajı bekleniyor.</p></div> : null}
-            </>}
-        </article>
+      <section className="evaluation-intra-card">
+        <header className="evaluation-session-header">
+          <span className="section-kicker">PRIVATE EVALUATION / {data.session.scope.toUpperCase()}</span>
+          <h1>{data.session.title}</h1>
+          <p>Özel akran değerlendirmesi · yalnızca katılımcılar ve yönetici erişebilir.</p>
+          <b className={conversationCompleted ? 'completed' : 'active'}>{adminReadOnly ? <LockKeyhole /> : conversationCompleted ? <Check /> : <Clock3 />}{adminReadOnly ? 'ADMIN · SALT OKUNUR' : conversationCompleted ? 'Tamamlandı' : reviewSubmitted ? 'Proje sahibinin yanıtı bekleniyor' : 'Değerlendirme sürüyor'}</b>
+        </header>
+        {adminReadOnly ? <output className="admin-readonly-notice"><Eye aria-hidden="true" /> Bu oturumu yönetici olarak salt okunur görüntülüyorsun; puan, kutu ve yorum değiştirilemez.</output> : null}
+        <div className="evaluation-intra-layout">
+          <aside className="evaluation-project-summary">
+            <div className={`evaluation-result-tile ${data.session.finalOutcome ?? 'waiting'}`}>
+              <span>{data.session.finalOutcome === 'passed' ? <><Check /> SUCCESS</> : data.session.finalOutcome === 'revision' ? '× RETRY' : <><Clock3 /> WAITING</>}</span>
+              <strong>{revealScores ? data.session.finalScore ?? '—' : '—'}<small>/100</small></strong>
+              <p>{conversationCompleted ? 'Nihai proje sonucu' : 'Değerlendirme devam ediyor'}</p>
+            </div>
+            <dl>
+              <div><dt>PROJE</dt><dd>{data.session.title}</dd></div>
+              <div><dt>AKRAN PUANI</dt><dd>{revealScores ? data.review.score ?? '—' : '—'}/100</dd></div>
+              {adminReadOnly && data.session.automatedScore !== null ? <div><dt>TEST MOTORU</dt><dd>{data.session.automatedScore}/100</dd></div> : null}
+              <div><dt>KONTROL</dt><dd>{revealScores ? `${checkedCriteria}/${data.review.rubric.criteria.length}` : 'Bekleniyor'}</dd></div>
+            </dl>
+          </aside>
+
+          <article className="evaluation-detail-panel">
+            <section className="evaluation-team-section">
+              <span className="evaluation-block-label">USERS · 2 PARTICIPANTS</span>
+              <div className="evaluation-participants">
+                <Link href={`/profiles/${encodeURIComponent(data.session.username)}`} className="evaluation-person">
+                  <MemberAvatar id={data.session.ownerId} name={data.session.displayName} />
+                  <span><small>PROJE SAHİBİ</small><strong>{data.session.displayName}</strong><em>@{data.session.username}</em></span>
+                </Link>
+                <Link href={`/profiles/${encodeURIComponent(data.session.reviewerUsername)}`} className="evaluation-person">
+                  <MemberAvatar id={data.session.reviewerId} name={data.session.reviewerName} />
+                  <span><small>DEĞERLENDİREN</small><strong>{data.session.reviewerName}</strong><em>@{data.session.reviewerUsername}</em></span>
+                </Link>
+              </div>
+            </section>
+
+            {repositoryHref ? <section className="evaluation-repository-section"><span className="evaluation-block-label">GIT REPOSITORY</span><a href={repositoryHref} target="_blank" rel="noreferrer"><GitBranch /><span>{data.session.repositoryUrl}</span>{data.session.commitSha ? <code>{data.session.commitSha.slice(0, 12)}</code> : null}<ExternalLink /></a></section> : null}
+
+            <section className="evaluation-dialogue">
+              <h2><MessageSquare /> Değerlendirmeler</h2>
+              {reviewSubmitted ? <article className="evaluation-message reviewer-message">
+                <MemberAvatar id={data.session.reviewerId} name={data.session.reviewerName} />
+                <div>
+                  <header><span><strong>{data.session.reviewerName}</strong><small>@{data.session.reviewerUsername} · değerlendiren</small></span>{revealScores && data.review.score !== null ? <b>{data.review.score}/100</b> : null}</header>
+                  <p>{revealScores ? data.review.reviewer_comment ?? 'Değerlendirici açıklama bırakmadı.' : 'Değerlendirici mesajını gönderdi. Proje sahibinin yanıtı bekleniyor.'}</p>
+                </div>
+              </article> : <div className="evaluation-waiting compact"><Clock3 /><p>Değerlendirici kontrol listesini ve açıklamasını hazırlıyor.</p></div>}
+
+              {data.review.feedback_at ? <article className="evaluation-message owner-message">
+                <MemberAvatar id={data.session.ownerId} name={data.session.displayName} />
+                <div><header><span><strong>{data.session.displayName}</strong><small>@{data.session.username} · proje sahibi</small></span><b>{data.review.feedback_rating}/5</b></header><p>{data.review.student_comment}</p></div>
+              </article> : conversationCompleted ? <article className="evaluation-message owner-message legacy-message">
+                <MemberAvatar id={data.session.ownerId} name={data.session.displayName} />
+                <div><header><span><strong>{data.session.displayName}</strong><small>@{data.session.username} · proje sahibi</small></span></header><p>Bu değerlendirme, proje sahibi mesajının zorunlu olmadığı önceki sistemde tamamlandı.</p></div>
+              </article> : null}
+
+              {!adminReadOnly && data.viewerId === data.session.ownerId && reviewSubmitted && !conversationCompleted ? <ReviewForm review={data.review} feedback saved={reload} /> : null}
+              {!conversationCompleted && reviewSubmitted && !adminReadOnly && reviewer ? <div className="evaluation-waiting compact"><Clock3 /><p>Proje sahibinin görüşme mesajı bekleniyor.</p></div> : null}
+            </section>
+
+            <section className="evaluation-scale-panel">
+              {!reviewSubmitted && reviewer ? <ReviewForm review={data.review} feedback={false} saved={reload} /> : !reviewSubmitted && !adminReadOnly ?
+                <div className="evaluation-waiting"><Clock3 /><h2>Değerlendirici formu dolduruyor</h2><p>Sonuç gönderildiğinde puan ve açıklama burada görünecek.</p></div> : <>
+                  {revealScores ? <details className="evaluation-checklist-details">
+                    <summary><span>Evaluation kontrol listesi</span><b>{checkedCriteria}/{data.review.rubric.criteria.length} · {data.review.score ?? '—'}/100</b><ChevronDown /></summary>
+                    <div className="evaluation-readonly-checks">{data.review.rubric.criteria.map((criterion) => <p key={criterion.id}><b>{data.review.answers?.[criterion.id] ? '✓' : '×'}</b><span>{criterion.label}</span><small>{criterion.points} puan</small></p>)}</div>
+                  </details> : <div className="evaluation-waiting compact"><Clock3 /><h2>Not henüz açıklanmadı</h2><p>Proje sahibi de görüşme mesajını gönderdikten sonra bütün notlar görünecek.</p></div>}
+                </>}
+            </section>
+
+            {adminReadOnly ? <details className="evaluation-admin-archive"><summary><LockKeyhole /> Teslim anındaki kod arşivini aç <ChevronDown /></summary><SubmissionArchive id={data.session.evaluationId} admin /></details> : null}
+          </article>
+        </div>
       </section>
     </main>
   </AppShell>;

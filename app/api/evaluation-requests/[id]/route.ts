@@ -21,7 +21,7 @@ export async function GET(request: Request, context: Context) {
       r.answers_json, r.score, r.reviewer_comment, r.student_comment,
       r.feedback_rating, r.feedback_json, r.created_at AS reviewCreatedAt,
       r.completed_at AS reviewCompletedAt, r.feedback_at,
-      d.evaluation_id AS decisionId
+      d.evaluation_id AS decisionId, d.score AS finalScore, d.outcome AS finalOutcome
       FROM evaluation_requests q
       JOIN evaluations e ON e.id=q.evaluation_id
       JOIN users owner ON owner.id=q.owner_id
@@ -75,6 +75,8 @@ export async function GET(request: Request, context: Context) {
         repositoryUrl: details?.repositoryUrl ?? null,
         commitSha: details?.commitSha ?? null,
         automatedScore: adminReadOnly ? (details?.score ?? null) : null,
+        finalScore: decisionFinalized && row.finalScore !== null ? Number(row.finalScore) : null,
+        finalOutcome: decisionFinalized ? row.finalOutcome : null,
       },
       review,
     };
