@@ -160,10 +160,9 @@ export async function profileMarks(
       effective: effectiveIds.has(mark.id),
       evaluationStatus: evaluation_status,
       evaluationPending: Boolean(
-        !action && mark.scope === 'piscine' &&
+        !action && !decision && mark.scope === 'piscine' &&
         ((evaluation_status === 'open' || evaluation_status === 'claimed') ||
-          (details_json !== null && mark.outcome === 'passed' &&
-            (!decision || decision.feedback_at === null)))
+          (details_json !== null && mark.outcome === 'passed'))
       ),
     };
   });
@@ -187,10 +186,11 @@ export function redactPendingEvaluationScores(
       : mark,
   );
 }
-type ReviewRow = Omit<PeerReview, 'rubric' | 'answers' | 'feedback'> & {
+type ReviewRow = Omit<PeerReview, 'rubric' | 'answers' | 'feedback' | 'decisionFinalized'> & {
   rubric_json: string;
   answers_json: string | null;
   feedback_json: string | null;
+  decisionFinalized: number;
 };
 export async function projectPeerReviews(
   userId: string,
@@ -199,7 +199,8 @@ export async function projectPeerReviews(
 ): Promise<PeerReview[]> {
   const result = await getDb()
     .prepare(`SELECT r.*, u.username AS reviewerUsername, u.display_name AS reviewerName,
-    q.id AS sessionId
+    q.id AS sessionId,
+    EXISTS(SELECT 1 FROM evaluation_decisions d WHERE d.evaluation_id=r.evaluation_id) AS decisionFinalized
     FROM peer_reviews r JOIN evaluations e ON e.id = r.evaluation_id JOIN users u ON u.id = r.reviewer_id
     LEFT JOIN evaluation_requests q ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
     WHERE e.user_id = ? AND e.scope = ? AND e.item_id = ? ORDER BY r.created_at DESC, r.id DESC`)
@@ -208,6 +209,7 @@ export async function projectPeerReviews(
   return result.results.map(
     ({ rubric_json, answers_json, feedback_json, ...row }) => ({
       ...row,
+      decisionFinalized: Boolean(row.decisionFinalized),
       rubric: parseSaved(rubric_json, {
         version: 'unavailable',
         title: 'Kontrol listesi okunamadı',
@@ -249,6 +251,8 @@ type EvaluationHistoryRow = {
   created_at: string;
   completed_at: string | null;
   feedback_at: string | null;
+  decision_id: string | null;
+  request_status: 'open' | 'claimed' | 'completed' | 'cancelled' | null;
   owner_username: string;
   owner_name: string;
   reviewer_username: string;
@@ -263,6 +267,7 @@ export async function evaluationHistory(
   const result = await getDb()
     .prepare(`SELECT r.id,r.evaluation_id,r.reviewer_id,e.user_id AS owner_id,
       e.scope,e.item_id,r.status,r.score,r.created_at,r.completed_at,r.feedback_at,
+      d.evaluation_id AS decision_id,q.status AS request_status,
       owner.username AS owner_username,owner.display_name AS owner_name,
       reviewer.username AS reviewer_username,reviewer.display_name AS reviewer_name,
       q.id AS sessionId
@@ -272,6 +277,7 @@ export async function evaluationHistory(
       JOIN users reviewer ON reviewer.id=r.reviewer_id
       LEFT JOIN evaluation_requests q
         ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
+      LEFT JOIN evaluation_decisions d ON d.evaluation_id=r.evaluation_id
       WHERE (e.user_id=? OR r.reviewer_id=?)
         AND (e.scope!='piscine' OR q.status IN ('claimed','completed'))
       ORDER BY COALESCE(r.completed_at,r.created_at) DESC,r.id DESC`)
@@ -280,7 +286,8 @@ export async function evaluationHistory(
 
   return result.results.map((row) => {
     const received = row.owner_id === userId;
-    const awaitingConversationReply = row.scope === 'piscine' && row.feedback_at === null;
+    const awaitingConversationReply = row.scope === 'piscine' && row.feedback_at === null &&
+      row.decision_id === null && row.request_status !== 'completed';
     return {
       id: row.id,
       evaluationId: row.evaluation_id,

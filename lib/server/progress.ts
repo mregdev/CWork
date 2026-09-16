@@ -174,7 +174,7 @@ export async function getUserProgress(userId: string) {
   const latestAwaitingPeer = Boolean(
     latestEvaluation?.scope === 'piscine' && latestDetails &&
     latestEvaluation.outcome === 'passed' &&
-    (!latestDecision || latestDecision.feedback_at === null) &&
+    !latestDecision &&
     !latestEvaluation.moderation_action,
   );
 
@@ -198,7 +198,7 @@ export async function getUserProgress(userId: string) {
       const evaluationPending = Boolean(
         evaluation.scope === 'piscine' && validDetails &&
         evaluation.outcome === 'passed' &&
-        (!decision || decision.feedback_at === null) &&
+        !decision &&
         !evaluation.moderation_action,
       );
       return { ...evaluation,

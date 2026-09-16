@@ -1554,7 +1554,7 @@ export function ProjectScreen({
                         <strong>
                           {review.status === 'pending'
                             ? 'Değerlendirme bekleniyor'
-                            : !review.feedback_at && data.viewerRole !== 'owner'
+                            : !review.feedback_at && !review.decisionFinalized && data.viewerRole !== 'owner'
                               ? 'Proje sahibinin mesajı bekleniyor'
                             : review.score === null
                               ? 'Görüşme tamamlandı'
@@ -1576,14 +1576,14 @@ export function ProjectScreen({
                               : '/evaluations'
                           }
                         >
-                          {review.status === 'completed' && !review.feedback_at && own
+                          {review.status === 'completed' && !review.feedback_at && !review.decisionFinalized && own
                             ? 'Mesajını yaz ve değerlendirmeyi tamamla'
                             : 'Özel değerlendirme oturumunu aç'} <ChevronRight />
                         </Link>
                       ) : null}
                       {review.status === 'completed' ? (
                         <>
-                          {(review.feedback_at || data.viewerRole === 'owner') && review.rubric.criteria.length ? (
+                          {(review.feedback_at || review.decisionFinalized || data.viewerRole === 'owner') && review.rubric.criteria.length ? (
                             <details className="automatic-details">
                               <summary>İşaretlenen kontrol maddeleri</summary>
                               {review.rubric.criteria.map((criterion) => (

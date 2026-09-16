@@ -22,7 +22,6 @@ type GradeRow = {
   created_at: string;
   decision_score: number | null;
   decision_outcome: 'passed' | 'revision' | null;
-  feedback_at: string | null;
   moderation_action: 'invalidated' | 'cheating' | null;
   score_override: number | null;
   moderation_created_at: string | null;
@@ -48,7 +47,7 @@ function awaitingPeerDecision(row: GradeRow) {
   ) return false;
   try {
     return isRunnerResult(JSON.parse(row.details_json), row.item_id) &&
-      (row.decision_outcome === null || row.feedback_at === null);
+      row.decision_outcome === null;
   } catch {
     return false;
   }
@@ -68,12 +67,11 @@ export async function effectiveProjectGrades(
     .prepare(
       `SELECT e.id,e.scope,e.item_id,COALESCE(e.display_score,e.score) AS score,
        e.outcome,e.details_json,e.created_at,
-       d.score AS decision_score,d.outcome AS decision_outcome,r.feedback_at,
+       d.score AS decision_score,d.outcome AS decision_outcome,
        a.action AS moderation_action,a.score_override,
        a.created_at AS moderation_created_at
        FROM evaluations e
        LEFT JOIN evaluation_decisions d ON d.evaluation_id=e.id
-       LEFT JOIN peer_reviews r ON r.id=d.peer_review_id
        LEFT JOIN evaluation_admin_actions a ON a.evaluation_id=e.id
        WHERE e.user_id=?
        ORDER BY e.created_at DESC,e.id DESC`,

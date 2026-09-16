@@ -2,11 +2,15 @@ import { getDb } from './db';
 import { projectInfo } from '../project-reviews';
 import type { EvaluationRequestSummary } from '../profile-types';
 
-type RequestRow = Omit<EvaluationRequestSummary, 'title'>;
+type RequestRow = Omit<EvaluationRequestSummary, 'title' | 'decisionFinalized'> & {
+  decisionFinalized: number;
+};
 
 function titled(row: RequestRow): EvaluationRequestSummary {
   return {
     ...row,
+    status: row.decisionFinalized ? 'completed' : row.status,
+    decisionFinalized: Boolean(row.decisionFinalized),
     title: projectInfo(row.scope, row.itemId)?.title ?? row.itemId,
   };
 }
@@ -18,7 +22,8 @@ export async function visibleEvaluationRequests(userId: string) {
     reviewer.display_name AS reviewerName, e.scope, e.item_id AS itemId,
     q.status, q.created_at AS createdAt, q.claimed_at AS claimedAt,
     q.completed_at AS completedAt, r.status AS reviewStatus,
-    r.feedback_at AS feedbackAt
+    r.feedback_at AS feedbackAt,
+    EXISTS(SELECT 1 FROM evaluation_decisions d WHERE d.evaluation_id=q.evaluation_id) AS decisionFinalized
     FROM evaluation_requests q
     JOIN evaluations e ON e.id=q.evaluation_id
     JOIN users owner ON owner.id=q.owner_id
@@ -38,7 +43,8 @@ export async function projectEvaluationRequests(userId: string, scope: string, i
     reviewer.display_name AS reviewerName, e.scope, e.item_id AS itemId,
     q.status, q.created_at AS createdAt, q.claimed_at AS claimedAt,
     q.completed_at AS completedAt, r.status AS reviewStatus,
-    r.feedback_at AS feedbackAt
+    r.feedback_at AS feedbackAt,
+    EXISTS(SELECT 1 FROM evaluation_decisions d WHERE d.evaluation_id=q.evaluation_id) AS decisionFinalized
     FROM evaluation_requests q
     JOIN evaluations e ON e.id=q.evaluation_id
     JOIN users owner ON owner.id=q.owner_id

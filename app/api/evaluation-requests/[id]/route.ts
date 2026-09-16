@@ -20,12 +20,14 @@ export async function GET(request: Request, context: Context) {
       r.id AS reviewId, r.status AS reviewStatus, r.rubric_json,
       r.answers_json, r.score, r.reviewer_comment, r.student_comment,
       r.feedback_rating, r.feedback_json, r.created_at AS reviewCreatedAt,
-      r.completed_at AS reviewCompletedAt, r.feedback_at
+      r.completed_at AS reviewCompletedAt, r.feedback_at,
+      d.evaluation_id AS decisionId
       FROM evaluation_requests q
       JOIN evaluations e ON e.id=q.evaluation_id
       JOIN users owner ON owner.id=q.owner_id
       LEFT JOIN users reviewer ON reviewer.id=q.reviewer_id
       LEFT JOIN peer_reviews r ON r.evaluation_id=q.evaluation_id AND r.reviewer_id=q.reviewer_id
+      LEFT JOIN evaluation_decisions d ON d.evaluation_id=q.evaluation_id
       WHERE q.id=?`).bind(id).first<Record<string, unknown>>();
     if (!row) throw new ProfileError('Değerlendirme oturumu bulunamadı.', 404);
     const adminReadOnly = user.role === 'owner';
@@ -37,7 +39,8 @@ export async function GET(request: Request, context: Context) {
       throw new ProfileError('Değerlendirme formu hazırlanamadı.', 409);
     const savedDetails = parseSaved<unknown>(row.details_json as string | null, null);
     const details = isRunnerResult(savedDetails, String(row.itemId)) ? savedDetails : null;
-    const revealScores = adminReadOnly || row.feedback_at !== null;
+    const decisionFinalized = row.decisionId !== null;
+    const revealScores = adminReadOnly || row.feedback_at !== null || decisionFinalized;
     const review: PeerReview = {
       id: row.reviewId,
       evaluation_id: String(row.evaluationId),
@@ -56,6 +59,7 @@ export async function GET(request: Request, context: Context) {
       created_at: String(row.reviewCreatedAt),
       completed_at: row.reviewCompletedAt as string | null,
       feedback_at: row.feedback_at as string | null,
+      decisionFinalized,
     };
     return {
       viewerId: user.id,

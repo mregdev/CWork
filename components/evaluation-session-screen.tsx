@@ -48,7 +48,8 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
   const adminReadOnly = data.viewerRole === 'owner';
   const reviewer = !adminReadOnly && data.viewerId === data.session.reviewerId;
   const reviewSubmitted = data.review.status === 'completed';
-  const conversationCompleted = reviewSubmitted && Boolean(data.review.feedback_at);
+  const conversationCompleted = reviewSubmitted &&
+    (Boolean(data.review.feedback_at) || data.review.decisionFinalized);
   const revealScores = adminReadOnly || conversationCompleted;
   const repositoryHref = data.session.repositoryUrl && data.session.commitSha
     ? `${data.session.repositoryUrl}/commit/${data.session.commitSha}`
@@ -77,8 +78,8 @@ export function EvaluationSessionScreen({ id }: { id: string }) {
               {revealScores ? <><strong className="evaluation-final-score">{data.review.score === null ? '—' : data.review.score}/100</strong>
               <div className="evaluation-readonly-checks">{data.review.rubric.criteria.map((criterion) => <p key={criterion.id}><b>{data.review.answers?.[criterion.id] ? '✓' : '×'}</b><span>{criterion.label}</span><small>{criterion.points} puan</small></p>)}</div></> : <div className="evaluation-waiting compact"><Clock3 /><h2>Not henüz açıklanmadı</h2><p>Proje sahibi de görüşme mesajını gönderdikten sonra bütün notlar görünecek.</p></div>}
               <blockquote>{data.review.reviewer_comment ?? 'Değerlendirici henüz açıklama göndermedi.'}</blockquote>
-              {!adminReadOnly && data.viewerId === data.session.ownerId && !data.review.feedback_at ? <ReviewForm review={data.review} feedback saved={reload} /> : null}
-              {data.review.feedback_at ? <div className="evaluation-owner-feedback"><strong>Proje sahibinin mesajı · {data.review.feedback_rating}/5</strong><p>{data.review.student_comment}</p></div> : !adminReadOnly && reviewer ? <div className="evaluation-waiting compact"><Clock3 /><p>Proje sahibinin görüşme mesajı bekleniyor.</p></div> : null}
+              {!adminReadOnly && data.viewerId === data.session.ownerId && !conversationCompleted ? <ReviewForm review={data.review} feedback saved={reload} /> : null}
+              {data.review.feedback_at ? <div className="evaluation-owner-feedback"><strong>Proje sahibinin mesajı · {data.review.feedback_rating}/5</strong><p>{data.review.student_comment}</p></div> : !conversationCompleted && !adminReadOnly && reviewer ? <div className="evaluation-waiting compact"><Clock3 /><p>Proje sahibinin görüşme mesajı bekleniyor.</p></div> : null}
             </>}
         </article>
       </section>

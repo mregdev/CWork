@@ -66,6 +66,7 @@ export type PeerReview = {
   created_at: string;
   completed_at: string | null;
   feedback_at: string | null;
+  decisionFinalized: boolean;
 };
 export type ReviewAssignment = {
   id: string;
@@ -112,6 +113,7 @@ export type EvaluationRequestSummary = {
   completedAt: string | null;
   reviewStatus: 'pending' | 'completed' | null;
   feedbackAt: string | null;
+  decisionFinalized: boolean;
 };
 export type DailyLogtime = { date: string; seconds: number };
 export type ProfileData = {
