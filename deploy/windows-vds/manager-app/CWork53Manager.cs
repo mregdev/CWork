@@ -478,11 +478,17 @@ namespace CWork53Manager
         private void CompleteAction(Process process)
         {
             int exitCode = -1;
-            try { process.WaitForExit(); exitCode = process.ExitCode; } catch { }
+            // Exited olayi bu noktada ana PowerShell isleminin bittigini zaten
+            // garanti eder. WaitForExit() cagirmak, baslatilan uzun omurlu alt
+            // islemler stdout taniticisini miras aldiginda UI is parcacigini
+            // sonsuza kadar kilitleyebilir.
+            try { exitCode = process.ExitCode; } catch { }
             var completedAction = activeAction;
             AppendLog(exitCode == 0
                 ? completedAction + " tamamlandı."
                 : completedAction + " hata kodu " + exitCode + " ile bitti.");
+            try { process.CancelOutputRead(); } catch { }
+            try { process.CancelErrorRead(); } catch { }
             process.Dispose();
             activeProcess = null;
             activeAction = "";
