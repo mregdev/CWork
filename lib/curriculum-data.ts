@@ -325,6 +325,43 @@ export const piscineModules: PiscineModule[] = [
   durationDays: 3,
 }));
 
+/**
+ * Returns every Piscine module the learner may currently open and enroll in.
+ *
+ * The regular route exposes the first unfinished C project. Completing both
+ * Shell projects quietly exposes one additional C project, but never skips
+ * more than one unfinished step. Persisted active/revision/passed states stay
+ * accessible so existing attempts and successful-project retries keep working.
+ */
+export function accessiblePiscineModuleIds(
+  statuses: Readonly<Record<string, ProgressStatus>>,
+): ReadonlySet<string> {
+  const statusOf = (id: string) =>
+    statuses[id] ?? piscineModules.find((module) => module.id === id)?.status ?? 'locked';
+  const accessible = new Set(
+    piscineModules
+      .filter((module) => ['active', 'revision', 'passed'].includes(statusOf(module.id)))
+      .map((module) => module.id),
+  );
+
+  accessible.add('shell00');
+  if (statusOf('shell00') === 'passed') accessible.add('shell01');
+
+  const cModules = piscineModules.filter((module) => module.track !== 'shell');
+  const firstUnfinishedIndex = cModules.findIndex(
+    (module) => statusOf(module.id) !== 'passed',
+  );
+  if (firstUnfinishedIndex >= 0) {
+    accessible.add(cModules[firstUnfinishedIndex].id);
+    const shellBridgeReady =
+      statusOf('shell00') === 'passed' && statusOf('shell01') === 'passed';
+    const extraModule = cModules[firstUnfinishedIndex + 1];
+    if (shellBridgeReady && extraModule) accessible.add(extraModule.id);
+  }
+
+  return accessible;
+}
+
 export function previousModuleId(id: string): string | undefined {
   if (id === 'shell00' || id === 'c00') return undefined;
   if (id === 'shell01') return 'shell00';

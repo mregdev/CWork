@@ -1,4 +1,8 @@
-import { piscineModules, previousModuleId } from '@/lib/curriculum-data';
+import {
+  accessiblePiscineModuleIds,
+  piscineModules,
+  type ProgressStatus,
+} from '@/lib/curriculum-data';
 import type { AutomatedEvaluationResult } from '@/lib/evaluator-types';
 import { getDb } from '@/lib/server/db';
 import { applyFeedbackLevel } from '@/lib/evaluation-feedback';
@@ -28,14 +32,20 @@ export async function ensurePiscineSubmissionAllowed(userId: string, moduleId: s
   if (submitted)
     throw new SubmissionNotAllowedError('Bu proje teslim edildi. Yeni teslimden önce akran değerlendirmesi sonucunu bekle.');
 
-  const previousId = previousModuleId(moduleId);
-  if (!previousId) return;
-
-  const previous = await getDb()
-    .prepare(`SELECT status FROM progress WHERE user_id = ? AND scope = 'piscine' AND item_id = ? LIMIT 1`)
-    .bind(userId, previousId)
-    .first<{ status: string }>();
-  if (previous?.status !== 'passed') throw new SubmissionNotAllowedError('Önceki modül tamamlanmadan bu sınava girilemez.');
+  const progress = await getDb()
+    .prepare(`SELECT item_id, status FROM progress
+      WHERE user_id = ? AND scope = 'piscine'`)
+    .bind(userId)
+    .all<{ item_id: string; status: ProgressStatus }>();
+  const moduleIds = new Set(piscineModules.map((module) => module.id));
+  const statuses = Object.fromEntries(
+    progress.results
+      .filter((row) => moduleIds.has(row.item_id))
+      .map((row) => [row.item_id, row.status]),
+  );
+  if (!accessiblePiscineModuleIds(statuses).has(moduleId)) {
+    throw new SubmissionNotAllowedError('Bu modülün ilerleme koşulları henüz tamamlanmadı.');
+  }
 }
 
 export async function recordAutomatedEvaluation(

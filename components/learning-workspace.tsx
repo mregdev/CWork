@@ -16,7 +16,6 @@ import {
   GitBranch,
   Lock,
   TerminalSquare,
-  UserRound,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -689,7 +688,7 @@ export default function LearningWorkspace({
       (item) => item.scope === 'piscine' && item.item_id === module.id,
     );
   const piscineProjects: ProjectTileItem[] = data.piscineModules
-    .filter(isRevealed)
+    .filter((module) => module.status !== 'passed' && isRevealed(module))
     .map((module) => ({
       id: module.id,
       title: module.title,
@@ -754,6 +753,9 @@ export default function LearningWorkspace({
     ['active', 'revision', 'passed'].includes(milestone.status),
   );
   const projectGridView = view === 'projects';
+  const exerciseProgressPercent = data.stats.totalExercises
+    ? Math.round((data.stats.passedExercises / data.stats.totalExercises) * 100)
+    : 0;
 
   return (
     <AppShell
@@ -768,7 +770,7 @@ export default function LearningWorkspace({
     >
       <div className="dashboard-shell">
         {view === 'overview' ? (
-          <header className="page-heading">
+          <header className="page-heading overview-heading">
             <span className="section-kicker">ÇALIŞMA ALANIN</span>
             <h1>Merhaba, {user.displayName}.</h1>
             <p>Bugün kaldığın yerden küçük bir adımla devam et.</p>
@@ -781,7 +783,10 @@ export default function LearningWorkspace({
         ) : null}
         {view === 'overview' ? (
           <>
-            <section className="profile-strip" aria-label="Öğrenci özeti">
+            <section
+              className="profile-strip overview-summary"
+              aria-label="Öğrenci özeti"
+            >
               <div className="profile-identity">
                 <MemberAvatar
                   className="profile-avatar"
@@ -807,34 +812,66 @@ export default function LearningWorkspace({
                   </p>
                 </div>
               </div>
-              <div className="profile-stat">
+              <div className="profile-stat overview-stat">
                 <small>İLERLEME</small>
                 <strong>%{data.stats.progressPercent}</strong>
-                <span>
+                <p>C havuzu tamamlanma oranı</p>
+                <span
+                  className="overview-meter"
+                  role="progressbar"
+                  aria-label="C havuzu ilerlemesi"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={data.stats.progressPercent}
+                >
                   <i style={{ width: `${data.stats.progressPercent}%` }} />
                 </span>
               </div>
-              <div className="profile-stat">
+              <div className="profile-stat overview-stat">
                 <small>EGZERSİZLER</small>
                 <strong>
                   {data.stats.passedExercises}/{data.stats.totalExercises}
                 </strong>
-                <p>Tamamlanan havuz egzersizi</p>
+                <p>Tamamlanan egzersiz</p>
+                <span
+                  className="overview-meter"
+                  role="progressbar"
+                  aria-label="Tamamlanan egzersizler"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={exerciseProgressPercent}
+                >
+                  <i style={{ width: `${exerciseProgressPercent}%` }} />
+                </span>
               </div>
-              <div className="profile-stat">
+              <div className="profile-stat overview-stat overview-average">
                 <small>ORTALAMA</small>
-                <strong>{data.stats.averageScore ?? '—'}</strong>
+                <strong>
+                  {data.stats.averageScore === null
+                    ? '—'
+                    : data.stats.averageScore.toFixed(1)}
+                </strong>
                 <p>
                   {data.stats.averageScore === null
                     ? 'Henüz puan yok'
-                    : 'Değerlendirme ortalaması'}
+                    : 'Genel proje notu'}
                 </p>
               </div>
-              <div className="profile-stat">
+              <div className="profile-stat overview-stat overview-level">
                 <small>LEVEL / XP</small>
-                <strong>{data.stats.experience.level}</strong>
-                <p>{data.stats.experience.xp} XP</p>
-                <span>
+                <div className="overview-level-values">
+                  <strong>Lv. {data.stats.experience.level}</strong>
+                  <b>{data.stats.experience.xp} XP</b>
+                </div>
+                <p>Sonraki seviye · %{data.stats.experience.levelPercent}</p>
+                <span
+                  className="overview-meter"
+                  role="progressbar"
+                  aria-label="Sonraki seviyeye ilerleme"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={data.stats.experience.levelPercent}
+                >
                   <i
                     style={{ width: `${data.stats.experience.levelPercent}%` }}
                   />
@@ -842,8 +879,8 @@ export default function LearningWorkspace({
               </div>
             </section>
 
-            <section className="workspace-grid">
-              <Card className="current-card" id="current">
+            <section className="workspace-grid workspace-grid-single">
+              <Card className="current-card overview-current-card" id="current">
                 <CardHeader>
                   <div>
                     <CardDescription>AKTİF PROJE</CardDescription>
@@ -891,19 +928,6 @@ export default function LearningWorkspace({
                   </div>
                 </CardContent>
               </Card>
-              <div className="workspace-note">
-                <span>PEER SYSTEM / LOCAL</span>
-                <strong>İlerleme hesabına özeldir.</strong>
-                <p>
-                  Senin ve arkadaşının teslimleri, durumları ve açılan modülleri
-                  birbirine karışmaz.
-                </p>
-                {user.role === 'owner' ? (
-                  <Link href="/users">
-                    <UserRound /> Kullanıcıları yönet <ChevronRight />
-                  </Link>
-                ) : null}
-              </div>
             </section>
 
             <div className="overview-links">

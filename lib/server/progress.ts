@@ -1,4 +1,5 @@
 import {
+  accessiblePiscineModuleIds,
   cursusProjectId,
   mainMilestones,
   piscineModules,
@@ -72,7 +73,7 @@ export async function getUserProgress(userId: string) {
 
   const rows = new Map(progressResult.results.map((row) => [`${row.scope}:${row.item_id}`, row]));
 
-  const resolvedModules = piscineModules.map((module) => {
+  const storedModules = piscineModules.map((module) => {
     const moduleRow = rows.get(`piscine:${module.id}`);
     const resolvedExercises = module.exercises.map((exercise) => {
       const row = rows.get(`piscine:${module.id}/${exercise.id}`);
@@ -93,6 +94,31 @@ export async function getUserProgress(userId: string) {
         ? undefined
         : moduleRow?.current_exercise ?? (current ? `${current.id} · ${current.title}` : undefined),
       exercises: resolvedExercises,
+    };
+  });
+  const moduleStatuses = Object.fromEntries(
+    storedModules.map((module) => [module.id, module.status]),
+  );
+  const accessibleModuleIds = accessiblePiscineModuleIds(moduleStatuses);
+  const resolvedModules = storedModules.map((module) => {
+    const newlyAccessible =
+      accessibleModuleIds.has(module.id) && ['locked', 'queued'].includes(module.status);
+    if (!newlyAccessible) return module;
+    const exercises = module.exercises.map((exercise) => ({
+      ...exercise,
+      status: ['locked', 'queued'].includes(exercise.status)
+        ? 'active' as const
+        : exercise.status,
+    }));
+    const current = exercises.find((exercise) => exercise.status === 'revision')
+      ?? exercises.find((exercise) => exercise.status === 'active')
+      ?? exercises.find((exercise) => exercise.status === 'queued');
+    return {
+      ...module,
+      status: 'active' as const,
+      currentExercise: module.currentExercise
+        ?? (current ? `${current.id} · ${current.title}` : undefined),
+      exercises,
     };
   });
 
@@ -127,7 +153,10 @@ export async function getUserProgress(userId: string) {
   const projectStatuses = resolvedMilestones.flatMap((milestone) => Object.values(milestone.projectStatuses));
   const passedProjects = projectStatuses.filter((status) => status === 'passed').length;
   const averageScore = effectiveGrades.length
-    ? Math.round(effectiveGrades.reduce((sum, evaluation) => sum + Number(evaluation.score), 0) / effectiveGrades.length)
+    ? Math.round(
+        (effectiveGrades.reduce((sum, evaluation) => sum + Number(evaluation.score), 0)
+          / effectiveGrades.length) * 10,
+      ) / 10
     : null;
   const enrolledPiscineIds = new Set(enrollments.filter((item) => item.scope === 'piscine').map((item) => item.item_id));
   const activeModule = resolvedModules.find((module) => enrolledPiscineIds.has(module.id) && module.status === 'revision')
