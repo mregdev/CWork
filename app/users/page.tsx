@@ -79,7 +79,10 @@ type EvaluationSessionItem = {
   displayName: string;
   reviewerUsername: string | null;
   reviewerName: string | null;
+  claimedAt: string | null;
+  reviewSubmitted: number | boolean;
 };
+type AdminActivity = { id: string; detail: string; createdAt: string; adminName: string };
 type AdminViewMode = 'admin' | 'student';
 
 function AdminViewSwitch({
@@ -132,6 +135,8 @@ export default function UsersPage() {
     string | null
   >(null);
   const [poolOperation, setPoolOperation] = useState<string | null>(null);
+  const [activity, setActivity] = useState<AdminActivity[]>([]);
+  const [reopening, setReopening] = useState<string | null>(null);
 
   const loadAdminData = useCallback(async () => {
     const response = await fetch('/api/users', {
@@ -147,6 +152,7 @@ export default function UsersPage() {
       users: UserItem[];
       piscine: PiscineControl | null;
       evaluationSessions: EvaluationSessionItem[];
+      activity: AdminActivity[];
       error?: string;
     };
     if (!response.ok)
@@ -155,6 +161,7 @@ export default function UsersPage() {
     setUsers(result.users);
     setPiscine(result.piscine);
     setEvaluationSessions(result.evaluationSessions ?? []);
+    setActivity(result.activity ?? []);
   }, [router]);
 
   useEffect(() => {
@@ -175,6 +182,21 @@ export default function UsersPage() {
       active = false;
     };
   }, [loadAdminData]);
+
+  async function reopenEvaluation(session: EvaluationSessionItem) {
+    if (reopening || !window.confirm(`${session.displayName} · ${session.title} değerlendirmesi yeniden üstlenilebilir olsun mu?`)) return;
+    setReopening(session.id);
+    setError('');
+    try {
+      await requestJson(`/api/admin/evaluation-requests/${session.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reopen' }),
+      });
+      await loadAdminData();
+      setMessage('Değerlendirme yeniden öğrencilere açıldı.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Değerlendirme yeniden açılamadı.');
+    } finally { setReopening(null); }
+  }
 
   async function startPiscine() {
     if (poolOperation) return;
@@ -901,7 +923,8 @@ export default function UsersPage() {
               </div>
             </details>
             <div className="admin-evaluation-sessions">
-              <h2>Oluşmuş öğrenci oturumları</h2>
+              <h2>Değerlendirme oturumları</h2>
+              <p>Aynı anda en fazla 2 bekleyen görev. 24 saat içinde not verilmeyen görevler yeniden açılır.</p>
               {!evaluationSessions.length ? (
                 <p>Henüz değerlendirme oturumu yok.</p>
               ) : (
@@ -912,12 +935,17 @@ export default function UsersPage() {
                         {session.title} · {session.displayName}
                       </strong>
                       <small>
-                        @{session.username} · {session.status}
+                        @{session.username} · {{ open: 'Değerlendiren bekliyor', claimed: session.reviewSubmitted ? 'Öğrenci yanıtı bekliyor' : 'Değerlendirme sürüyor', completed: 'Tamamlandı', cancelled: 'İptal edildi' }[session.status]}
                         {session.reviewerUsername
                           ? ` · @${session.reviewerUsername}`
                           : ''}
                       </small>
                     </span>
+                    {session.status === 'claimed' && !session.reviewSubmitted && !piscine?.resultsPublishedAt ? (
+                      <Button variant="outline" disabled={reopening !== null} onClick={() => void reopenEvaluation(session)}>
+                        {reopening === session.id ? <Spinner /> : null} Yeniden aç
+                      </Button>
+                    ) : null}
                     <Link
                       href={
                         session.status === 'open'
@@ -934,6 +962,15 @@ export default function UsersPage() {
                 ))
               )}
             </div>
+            <details className="admin-activity">
+              <summary>Yönetici işlem geçmişi <span>Son {activity.length} işlem</span></summary>
+              {activity.length ? activity.map((item) => (
+                <article key={item.id}>
+                  <p>{item.detail}</p>
+                  <small>{item.adminName} · {new Date(item.createdAt).toLocaleString('tr-TR')}</small>
+                </article>
+              )) : <p>Henüz kaydedilmiş yönetici işlemi yok.</p>}
+            </details>
           </section>
         </div>
       </div>

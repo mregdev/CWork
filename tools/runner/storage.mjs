@@ -2,7 +2,7 @@ import { mkdir, lstat, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 
 // Never accept a client-supplied filesystem path. Each path segment is validated.
-export const storageRoot = resolve(import.meta.dirname, '../../.local-data/users');
+export const storageRoot = resolve(process.env.CWORK_DATA_ROOT ?? resolve(import.meta.dirname, '../..'), '.local-data/users');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export function identity(userId, scope, projectId, attemptId) {
   if (!uuid.test(userId) || !['piscine', 'cursus'].includes(scope) || !/^[a-z0-9][a-z0-9_-]{0,79}$/.test(projectId) || (attemptId !== undefined && !uuid.test(attemptId))) throw new Error('Geçersiz arşiv kimliği.');

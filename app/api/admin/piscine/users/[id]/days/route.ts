@@ -2,6 +2,7 @@ import { getActualSessionUser, isSameOrigin } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { piscineTimer, readPiscineClock } from '@/lib/server/piscine-clock';
 import { jsonError, readJson } from '@/lib/server/responses';
+import { adminActivity } from '@/lib/server/admin-activity';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -66,16 +67,19 @@ export async function PATCH(request: Request, context: Context) {
         user_id, extra_days, updated_at, updated_by
       ) VALUES (?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
-        extra_days = excluded.extra_days,
+        extra_days = piscine_time_adjustments.extra_days + excluded.extra_days,
         updated_at = excluded.updated_at,
         updated_by = excluded.updated_by`)
-      .bind(id, extraDays, now, admin.id),
+      .bind(id, deltaDays, now, admin.id),
     db.prepare('DELETE FROM piscine_results WHERE user_id=?').bind(id),
+    adminActivity(admin.id, 'student_days', id, `${target.displayName}: ${deltaDays > 0 ? '+' : ''}${deltaDays} gün.`),
   ]);
+  const updated = await db.prepare('SELECT extra_days AS extraDays FROM piscine_time_adjustments WHERE user_id = ?')
+    .bind(id).first<{ extraDays: number }>();
 
   return Response.json({
     ok: true,
     displayName: target.displayName,
-    piscineTimer: piscineTimer(false, clock, extraDays),
+    piscineTimer: piscineTimer(false, clock, Number(updated?.extraDays ?? extraDays)),
   });
 }

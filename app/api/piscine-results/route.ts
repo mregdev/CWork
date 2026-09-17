@@ -4,6 +4,7 @@ import { calculateExperience } from '@/lib/experience';
 import { effectiveProjectGrades } from '@/lib/server/effective-grades';
 import { readPiscineCycleState } from '@/lib/server/piscine-clock';
 import { jsonError, readJson } from '@/lib/server/responses';
+import { adminActivity } from '@/lib/server/admin-activity';
 
 export const dynamic = 'force-dynamic';
 
@@ -139,6 +140,7 @@ export async function POST(request: Request) {
   statements.push(getDb().prepare(`UPDATE piscine_clock SET
     results_published_at=?,results_published_by=?,updated_at=?,updated_by=? WHERE id=1`)
     .bind(now, manager.id, now, manager.id));
+  statements.push(adminActivity(manager.id, 'results_published', null, `Havuz sonuçları yayımlandı. ${passed.results.length} öğrenci Common Core'a geçti.`));
   await getDb().batch(statements);
   return Response.json({ ok: true, publishedAt: now, passedUsers: passed.results.length });
 }

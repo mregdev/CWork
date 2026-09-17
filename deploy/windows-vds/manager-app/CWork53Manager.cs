@@ -750,9 +750,13 @@ namespace CWork53Manager
                 };
                 using (var process = Process.Start(info))
                 {
-                    var value = process.StandardOutput.ReadToEnd();
-                    process.WaitForExit(2000);
-                    return value;
+                    var output = process.StandardOutput.ReadToEndAsync();
+                    if (!process.WaitForExit(2000))
+                    {
+                        try { process.Kill(); } catch { }
+                        return "";
+                    }
+                    return output.Wait(1000) ? output.Result : "";
                 }
             }
             catch { return ""; }

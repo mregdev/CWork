@@ -20,7 +20,7 @@ const PORT = Number(process.env.CWORK_EVALUATOR_PORT ?? 43142);
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_FILE_BYTES = 64 * 1024;
 const exerciseFiles = (exercise) => exercise.files?.length ? exercise.files : [exercise.file];
-const projectRoot = resolve(import.meta.dirname, '..');
+const projectRoot = resolve(process.env.CWORK_DATA_ROOT ?? resolve(import.meta.dirname, '..'));
 const temporaryRoot = resolve(projectRoot, '.runner-tmp');
 
 const c00Exercises = [

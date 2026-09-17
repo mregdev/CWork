@@ -2,6 +2,7 @@ import { getActualSessionUser, isSameOrigin } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { jsonError, readJson } from '@/lib/server/responses';
 import { readPiscineCycleState } from '@/lib/server/piscine-clock';
+import { adminActivity } from '@/lib/server/admin-activity';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,11 +36,12 @@ export async function POST(request: Request) {
     const cycle = await readPiscineCycleState();
     if (cycle.ended || cycle.resultsPublishedAt)
       return jsonError('Tamamlanmış havuz durdurulamaz. Kararları Sonuçlar ekranından yönet.', 409);
-    await db
-      .prepare(`UPDATE piscine_clock SET active = 0, updated_at = ?, updated_by = ?
+    await db.batch([
+      db.prepare(`UPDATE piscine_clock SET active = 0, updated_at = ?, updated_by = ?
         WHERE id = 1`)
-      .bind(now.toISOString(), admin.id)
-      .run();
+      .bind(now.toISOString(), admin.id),
+      adminActivity(admin.id, 'pool_stopped', null, 'Havuz durduruldu; süre sınırı kaldırıldı.'),
+    ]);
     return Response.json({ ok: true, active: false });
   }
 
@@ -57,6 +59,7 @@ export async function POST(request: Request) {
   const poolIds = `SELECT id FROM users WHERE ${POOL_STUDENT}`;
 
   await db.batch([
+    adminActivity(admin.id, 'pool_started', null, `${durationDays} günlük havuz başlatıldı; ${Number(affected?.count ?? 0)} öğrencinin havuz ilerlemesi sıfırlandı.`),
     db.prepare('DELETE FROM piscine_results'),
     db.prepare('DELETE FROM piscine_cycle_members'),
     db.prepare(`DELETE FROM evaluation_locks WHERE user_id IN (${poolIds})`),
@@ -140,6 +143,7 @@ export async function PATCH(request: Request) {
         updated_by = excluded.updated_by`)
       .bind(deltaDays, now, admin.id),
     db.prepare('DELETE FROM piscine_results'),
+    adminActivity(admin.id, 'pool_days', null, `Tüm havuz öğrencilerinin süresi ${deltaDays > 0 ? '+' : ''}${deltaDays} gün değiştirildi.`),
   ]);
   return Response.json({ ok: true, affectedUsers: Number(result.meta.changes ?? 0), deltaDays });
 }

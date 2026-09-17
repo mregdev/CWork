@@ -72,7 +72,7 @@ export async function POST(request: Request) {
       return rateLimitError('Saatlik teslim sınırına ulaştın. Test sunucusunu korumak için biraz bekleyip tekrar dene.', limit.retryAfterSeconds);
     lock = await acquireEvaluationLock(user.id);
     if (!lock) return jsonError('Hesabında bir teslim değerlendiriliyor. Bitmesini bekle; ikinci deneme kaydedilmedi.', 409);
-    await ensurePiscineSubmissionAllowed(user.id, moduleId);
+    const submissionContext = await ensurePiscineSubmissionAllowed(user.id, moduleId);
 
     const evaluationId = crypto.randomUUID();
     let runnerResponse: Response;
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
     }
     if (!isRunnerResult(runnerBody, moduleId)) return jsonError('Test motoru geçersiz bir sonuç döndürdü.', 502);
 
-    const attempt = await recordAutomatedEvaluation(user.id, runnerBody, evaluationId);
+    const attempt = await recordAutomatedEvaluation(user.id, runnerBody, submissionContext, evaluationId);
     return Response.json(applyFeedbackLevel(runnerBody, attempt));
   }
   catch (error) {

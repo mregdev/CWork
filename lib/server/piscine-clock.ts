@@ -59,7 +59,7 @@ export async function readPiscineCycleState(
     ? members.results.reduce(
         (latest, member) =>
           Math.max(latest, baseEnd + Number(member.extraDays) * DAY_MS),
-        baseEnd,
+        members.results.length ? Number.NEGATIVE_INFINITY : baseEnd,
       )
     : Number.NaN;
   return {
@@ -94,7 +94,8 @@ export async function piscineWriteAccess(userId: string) {
   return {
     timer,
     member: Boolean(member),
-    readOnly: Boolean(member) && timer.running && timer.expired,
+    readOnly: timer.applies && Boolean(clock.active) &&
+      (!member || timer.expired || Boolean(clock.resultsPublishedAt)),
   };
 }
 
@@ -102,7 +103,7 @@ export async function ensurePiscineWriteAccess(userId: string) {
   const access = await piscineWriteAccess(userId);
   if (access.readOnly) {
     throw new PiscineReadOnlyError(
-      'Havuz süren doldu. Artık projeleri ve değerlendirmeleri yalnızca görüntüleyebilirsin.',
+      'Bu havuzda işlem yapma süren veya aktif katılımın yok. Projeleri ve değerlendirmeleri görüntüleyebilirsin.',
     );
   }
   return access;

@@ -2,6 +2,7 @@
 param([string]$Branch = 'main')
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'runtime.ps1')
 Assert-CWorkAdministrator
 $root = Get-CWorkRoot
 [void](Disable-CWorkStartupTask)
@@ -73,6 +74,14 @@ if (-not $applicationChanged) {
 }
 
 $wasRunning = [bool](Get-CWorkState)
+$runtimeRoot = Get-CWorkRuntimeRoot -Root $root
+$runtimePointer = Join-Path $root '.vds\runtime.json'
+$recoveryRoot = $null
+# Retain the last application's artifacts; this does not copy the database.
+if (Test-Path -LiteralPath (Join-Path $runtimeRoot 'dist\server\wrangler.json')) {
+    $recoveryCommit = if ($builtCommit) { $builtCommit } else { $beforePull }
+    $recoveryRoot = Save-CWorkRuntime -Root $root -Runtime $runtimeRoot -Commit $recoveryCommit
+}
 if ($wasRunning) {
     Write-CWorkProgress -Percent 20 -Status 'Calisan site durduruluyor'
     Write-Host 'Calisan site yeni derleme icin durduruluyor...'
@@ -80,6 +89,9 @@ if ($wasRunning) {
 }
 
 try {
+    if ($recoveryRoot) {
+        Save-CWorkRuntimeDependencies -Root $root -Runtime $runtimeRoot -Recovery $recoveryRoot -DependenciesChanged $dependenciesChanged
+    }
     if ($dependenciesChanged) {
         Write-CWorkProgress -Percent 28 -Status 'NPM paketleri kuruluyor (uzun surebilir)'
         Write-Host 'Paketler degisti; npm bagimliliklari yenileniyor...'
@@ -102,20 +114,31 @@ try {
     } else {
         Write-Host 'Veritabani degisikligi yok; migrasyon atlandi.' -ForegroundColor DarkCyan
     }
-    [pscustomobject]@{ commit = $targetCommit; builtAt = (Get-Date).ToUniversalTime().ToString('o') } |
-        ConvertTo-Json | Set-Content -LiteralPath $buildStatePath -Encoding UTF8
+    if (Test-Path -LiteralPath $runtimePointer) { Remove-Item -LiteralPath $runtimePointer -Force }
     if ($wasRunning) {
         Write-CWorkProgress -Percent 94 -Status 'Site yeniden baslatiliyor'
         & (Join-Path $PSScriptRoot 'start.ps1') -Quiet -NoProgress
+        if (-not (Test-CWorkHttp -Uri 'http://127.0.0.1:3000/api/auth/me' -TimeoutSec 15)) {
+            throw 'Yeni uygulama HTTP saglik kontrolunu gecemedi.'
+        }
     }
+    [pscustomobject]@{ commit = $targetCommit; builtAt = (Get-Date).ToUniversalTime().ToString('o') } |
+        ConvertTo-Json | Set-Content -LiteralPath $buildStatePath -Encoding UTF8
     Write-Host 'Guncelleme hazir.' -ForegroundColor Green
     Write-CWorkProgress -Percent 100 -Status 'Guncelleme tamamlandi'
 } catch {
-    Write-Error 'Guncelleme tamamlanamadi; veriler silinmedi.'
-    if ($wasRunning) {
-        try { & (Join-Path $PSScriptRoot 'start.ps1') -Quiet -NoProgress } catch {
-            Write-Warning 'Site yeniden acilamadi. Loglari kontrol edin.'
+    $updateFailure = $_
+    Write-Warning 'Guncelleme tamamlanamadi; onceki uygulama surumune donuluyor.'
+    if ($recoveryRoot -and (Test-Path -LiteralPath (Join-Path $recoveryRoot 'node_modules'))) {
+        try {
+            & (Join-Path $PSScriptRoot 'stop.ps1') -Quiet -NoProgress
+            [pscustomobject]@{ path = $recoveryRoot } | ConvertTo-Json |
+                Set-Content -LiteralPath $runtimePointer -Encoding UTF8
+            if ($wasRunning) { & (Join-Path $PSScriptRoot 'start.ps1') -Quiet -NoProgress }
+            Write-Warning 'Onceki uygulama surumu secildi. Veritabani geri alinmadi; guncellemeyi yeniden deneyebilirsin.'
+        } catch {
+            Write-Warning "Kurtarma basarisiz: $($_.Exception.Message). Loglari kontrol edin."
         }
     }
-    throw
+    throw $updateFailure
 }

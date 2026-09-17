@@ -7,10 +7,12 @@ import type { AutomatedEvaluationResult } from '@/lib/evaluator-types';
 import { getDb } from '@/lib/server/db';
 import { applyFeedbackLevel } from '@/lib/evaluation-feedback';
 import { expireOverduePiscineEnrollments } from './enrollment-expiry';
+import { readPiscineClock } from './piscine-clock';
 
 const AUTOMATED_REVIEWER = 'CWork Tester';
 
 export class SubmissionNotAllowedError extends Error {}
+export type SubmissionContext = { enrollmentCreatedAt: string; cycleStartedAt: string | null };
 
 export async function ensurePiscineSubmissionAllowed(userId: string, moduleId: string) {
   await expireOverduePiscineEnrollments(userId);
@@ -18,9 +20,9 @@ export async function ensurePiscineSubmissionAllowed(userId: string, moduleId: s
   if (moduleIndex === -1) throw new SubmissionNotAllowedError('Bilinmeyen havuz modülü.');
 
   const enrollment = await getDb()
-    .prepare(`SELECT 1 AS enrolled FROM project_enrollments WHERE user_id = ? AND scope = 'piscine' AND item_id = ? LIMIT 1`)
+    .prepare(`SELECT created_at AS createdAt FROM project_enrollments WHERE user_id = ? AND scope = 'piscine' AND item_id = ? LIMIT 1`)
     .bind(userId, moduleId)
-    .first<{ enrolled: number }>();
+    .first<{ createdAt: string }>();
   if (!enrollment) throw new SubmissionNotAllowedError('Teslimden önce Projeler sayfasından bu projeye kayıt ol.');
 
   const submitted = await getDb().prepare(`SELECT 1 AS submitted
@@ -46,11 +48,13 @@ export async function ensurePiscineSubmissionAllowed(userId: string, moduleId: s
   if (!accessiblePiscineModuleIds(statuses).has(moduleId)) {
     throw new SubmissionNotAllowedError('Bu modülün ilerleme koşulları henüz tamamlanmadı.');
   }
+  return { enrollmentCreatedAt: enrollment.createdAt, cycleStartedAt: (await readPiscineClock()).startedAt } satisfies SubmissionContext;
 }
 
 export async function recordAutomatedEvaluation(
   userId: string,
   result: AutomatedEvaluationResult,
+  context: SubmissionContext,
   archivedId?: string,
 ): Promise<number> {
   const db = getDb();
@@ -76,8 +80,9 @@ export async function recordAutomatedEvaluation(
   const statements: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO evaluations (
-        id, user_id, scope, item_id, exercise_id, outcome, score, summary, reviewer, created_at, details_json
-      ) VALUES (?, ?, 'piscine', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, user_id, scope, item_id, exercise_id, outcome, score, summary, reviewer, created_at, details_json,
+        submission_enrollment_at, submission_cycle_at
+      ) VALUES (?, ?, 'piscine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       archivedId ?? crypto.randomUUID(),
       userId,
@@ -89,6 +94,8 @@ export async function recordAutomatedEvaluation(
       AUTOMATED_REVIEWER,
       now,
       JSON.stringify(applyFeedbackLevel(result, attempt)),
+      context.enrollmentCreatedAt,
+      context.cycleStartedAt,
     ),
   ];
   if (archivedId) statements.push(db.prepare('INSERT INTO evaluation_archives(evaluation_id, created_at) VALUES (?, ?)').bind(archivedId, now));
@@ -134,6 +141,12 @@ export async function recordAutomatedEvaluation(
     );
   }
 
-  await db.batch(statements);
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    if (String(error).includes('stale_submission'))
+      throw new SubmissionNotAllowedError('Teslim sırasında proje kaydı veya havuz dönemi değişti ya da süren doldu. Eski test sonucu kaydedilmedi. Sayfayı yenile.');
+    throw error;
+  }
   return attempt;
 }

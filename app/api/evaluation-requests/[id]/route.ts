@@ -4,6 +4,7 @@ import { ProfileError, parseSaved } from '@/lib/server/profiles';
 import { projectInfo, projectRubric, type Rubric } from '@/lib/project-reviews';
 import type { PeerReview } from '@/lib/profile-types';
 import { isRunnerResult } from '@/lib/evaluation-feedback';
+import { MAX_PENDING_REVIEWS, releaseExpiredEvaluationClaims } from '@/lib/server/evaluation-requests';
 import {
   ensurePiscineWriteAccess,
   piscineWriteAccess,
@@ -16,6 +17,7 @@ type Context = { params: Promise<{ id: string }> };
 export async function GET(request: Request, context: Context) {
   const { id } = await context.params;
   return profileApi(request, async (user) => {
+    await releaseExpiredEvaluationClaims();
     const row = await getDb().prepare(`SELECT q.id, q.status, q.evaluation_id AS evaluationId,
       q.owner_id AS ownerId, q.reviewer_id AS reviewerId,
       q.created_at AS createdAt, q.claimed_at AS claimedAt,
@@ -103,6 +105,7 @@ export async function PATCH(request: Request, context: Context) {
     const body = await smallJson(request);
     if (body.action !== 'claim') throw new ProfileError('Bilinmeyen değerlendirme işlemi.', 400);
     const db = getDb();
+    await releaseExpiredEvaluationClaims();
     const row = await db.prepare(`SELECT q.evaluation_id, q.owner_id, e.scope, e.item_id
       FROM evaluation_requests q JOIN evaluations e ON e.id=q.evaluation_id
       WHERE q.id=? AND q.status='open' AND q.reviewer_id IS NULL`)
@@ -113,7 +116,11 @@ export async function PATCH(request: Request, context: Context) {
     const now = new Date().toISOString();
     const [claimed, review] = await db.batch([
       db.prepare(`UPDATE evaluation_requests SET reviewer_id=?,status='claimed',claimed_at=?
-        WHERE id=? AND status='open' AND reviewer_id IS NULL`).bind(user.id, now, id),
+        WHERE id=? AND status='open' AND reviewer_id IS NULL
+          AND (SELECT COUNT(*) FROM evaluation_requests busy
+            WHERE busy.reviewer_id=? AND busy.status='claimed'
+              AND EXISTS(SELECT 1 FROM peer_reviews r WHERE r.evaluation_id=busy.evaluation_id AND r.status='pending')) < ?`)
+        .bind(user.id, now, id, user.id, MAX_PENDING_REVIEWS),
       db.prepare(`INSERT INTO peer_reviews(id,evaluation_id,reviewer_id,rubric_json,created_at)
         SELECT ?,q.evaluation_id,?, ?,? FROM evaluation_requests q
         WHERE q.id=? AND q.reviewer_id=? AND q.status='claimed'
@@ -131,7 +138,7 @@ export async function PATCH(request: Request, context: Context) {
         .bind(now, id, user.id, user.id).run();
     }
     if (!claimed.meta.changes || !review.meta.changes)
-      throw new ProfileError('Değerlendirme başka bir kullanıcı tarafından alındı.', 409);
+      throw new ProfileError('Çağrı artık uygun değil veya iki bekleyen değerlendirme sınırına ulaştın. Önce üstlendiğin değerlendirmeyi tamamla.', 409);
     return { id, reviewId, status: 'claimed' };
   });
 }

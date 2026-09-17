@@ -4,6 +4,7 @@ import { ProfileError } from '@/lib/server/profiles';
 import type { Rubric } from '@/lib/project-reviews';
 import { decisionStatements } from '@/lib/server/combined-grades';
 import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
+import { releaseExpiredEvaluationClaims } from '@/lib/server/evaluation-requests';
 export const dynamic = 'force-dynamic';
 function comment(value: unknown): string {
   if (typeof value !== 'string' || value.trim().length < 3 || value.trim().length > 2000) throw new ProfileError('Yorum 3–2000 karakter olmalı.', 400);
@@ -12,6 +13,7 @@ function comment(value: unknown): string {
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return profileApi(request, async (user) => {
+    await releaseExpiredEvaluationClaims();
     const body = await smallJson(request);
     const row = await getDb().prepare(`SELECT r.evaluation_id, r.reviewer_id, r.status, r.rubric_json, r.feedback_at, r.score,
       e.user_id, e.scope, q.status AS request_status, a.action AS moderation_action
@@ -46,8 +48,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       const score = rubric.criteria.length
         ? rubric.criteria.reduce((sum, criterion) => sum + ((answers as Record<string, boolean>)[criterion.id] ? criterion.points : 0), 0) : null;
       const update = getDb().prepare(`UPDATE peer_reviews SET status = 'completed', answers_json = ?, score = ?,
-        reviewer_comment = ?, completed_at = ? WHERE id = ? AND reviewer_id = ? AND status = 'pending'`)
-        .bind(JSON.stringify(answers), score, comment(body.comment), new Date().toISOString(), id, user.id);
+        reviewer_comment = ?, completed_at = ? WHERE id = ? AND reviewer_id = ? AND status = 'pending'
+          AND (? != 'piscine' OR EXISTS (SELECT 1 FROM evaluation_requests q
+            WHERE q.evaluation_id=peer_reviews.evaluation_id AND q.reviewer_id=peer_reviews.reviewer_id AND q.status='claimed'))`)
+        .bind(JSON.stringify(answers), score, comment(body.comment), new Date().toISOString(), id, user.id, row.scope);
       // Piscine grades stay provisional until the project owner also submits
       // their conversation feedback. Cursus keeps its existing one-step flow.
       const extra = row.scope !== 'piscine' && ['53-peer-v2', '53-peer-v3'].includes(rubric.version) && score !== null

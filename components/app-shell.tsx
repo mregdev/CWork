@@ -92,7 +92,7 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
       window.clearInterval(timer);
     };
   }, [user]);
-  const title = path.startsWith('/projects/') ? 'Proje' : path.startsWith('/profiles/') ? 'Öğrenci profili' : path.startsWith('/users/') ? 'Öğrenci inceleme' : path === '/users' ? 'Kullanıcı yönetimi' : path === '/settings' ? 'Kullanıcı ayarları' : links.find((l) => l.href === path)?.label ?? 'Profilim';
+  const title = path.startsWith('/admin/evaluations/') ? 'Değerlendirme şablonu' : path.startsWith('/projects/') || /\/profiles\/[^/]+\/projects\//.test(path) ? 'Proje' : path.startsWith('/profiles/') ? 'Öğrenci profili' : path.startsWith('/users/') ? 'Öğrenci inceleme' : path === '/users' ? 'Kullanıcı yönetimi' : path === '/settings' ? 'Kullanıcı ayarları' : links.find((l) => l.href === path)?.label ?? 'Profilim';
   const navigate = (event: React.MouseEvent) => {
     if (busy) { event.preventDefault(); setError('Test sürüyor. Sonuç kaydedilene kadar bu sayfada bekle.'); }
     else { setOpenMobile(false); setError(''); }

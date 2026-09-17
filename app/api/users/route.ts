@@ -3,6 +3,7 @@ import { getDb } from '@/lib/server/db';
 import { projectInfo } from '@/lib/project-reviews';
 import { jsonError } from '@/lib/server/responses';
 import { piscineTimer, readPiscineCycleState } from '@/lib/server/piscine-clock';
+import { releaseExpiredEvaluationClaims } from '@/lib/server/evaluation-requests';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,8 @@ export async function GET(request: Request) {
     });
   }
   const db = getDb();
-  const [users, enrollments, evaluationSessions, clock, adjustmentRows, memberRows] = await Promise.all([
+  await releaseExpiredEvaluationClaims();
+  const [users, enrollments, evaluationSessions, clock, adjustmentRows, memberRows, activity] = await Promise.all([
     db
       .prepare(
         `SELECT id, username, display_name AS displayName, role,
@@ -57,7 +59,9 @@ export async function GET(request: Request) {
       }>(),
     db.prepare(`SELECT q.id,q.status,q.created_at AS createdAt,e.scope,e.item_id AS itemId,
       owner.id AS ownerId,owner.username,owner.display_name AS displayName,
-      reviewer.username AS reviewerUsername,reviewer.display_name AS reviewerName
+      reviewer.username AS reviewerUsername,reviewer.display_name AS reviewerName,
+      q.claimed_at AS claimedAt,
+      EXISTS(SELECT 1 FROM peer_reviews r WHERE r.evaluation_id=q.evaluation_id AND r.status='completed') AS reviewSubmitted
       FROM evaluation_requests q JOIN evaluations e ON e.id=q.evaluation_id
       JOIN users owner ON owner.id=q.owner_id
       LEFT JOIN users reviewer ON reviewer.id=q.reviewer_id
@@ -65,6 +69,7 @@ export async function GET(request: Request) {
         id: string; status: string; createdAt: string; scope: string; itemId: string;
         ownerId: string; username: string; displayName: string;
         reviewerUsername: string | null; reviewerName: string | null;
+        claimedAt: string | null; reviewSubmitted: number | boolean;
       }>(),
     readPiscineCycleState(),
     db
@@ -72,6 +77,9 @@ export async function GET(request: Request) {
       .all<{ userId: string; extraDays: number }>(),
     db.prepare('SELECT user_id AS userId FROM piscine_cycle_members')
       .all<{ userId: string }>(),
+    db.prepare(`SELECT a.id,a.detail,a.created_at AS createdAt,u.display_name AS adminName
+      FROM admin_activity a JOIN users u ON u.id=a.admin_id ORDER BY a.created_at DESC LIMIT 30`)
+      .all<{ id: string; detail: string; createdAt: string; adminName: string }>(),
   ]);
   const adjustments = new Map(
     adjustmentRows.results.map((row) => [row.userId, Number(row.extraDays)]),
@@ -101,6 +109,7 @@ export async function GET(request: Request) {
   });
   return Response.json({
     adminViewMode: 'admin',
+    activity: activity.results,
     users: managedUsers,
     piscine: {
       active: Boolean(clock.active),

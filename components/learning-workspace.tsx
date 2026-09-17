@@ -1120,6 +1120,7 @@ export default function LearningWorkspace({
                 <span className="section-kicker">OPEN EVALUATIONS</span>
                 <h3>Açık değerlendirmeler</h3>
               </header>
+              <p className="people-muted">En fazla 2 bekleyen görev üstlenebilirsin. 24 saat içinde not verilmeyen görevler yeniden açılır.</p>
               {!data.evaluationRequests.some((item) => item.status === 'open') ? (
                 <p className="people-muted">Şu anda üstlenilebilecek değerlendirme yok.</p>
               ) : data.evaluationRequests.filter((item) => item.status === 'open').map((item) => (

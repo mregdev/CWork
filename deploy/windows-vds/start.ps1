@@ -2,6 +2,7 @@
 param([switch]$Quiet, [switch]$NoProgress)
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'runtime.ps1')
 Assert-CWorkAdministrator
 
 $managerProcessId = 0
@@ -11,6 +12,7 @@ if (-not [int]::TryParse([string]$env:CWORK53_MANAGER_PID, [ref]$managerProcessI
 }
 
 $root = Get-CWorkRoot
+$runtimeRoot = Get-CWorkRuntimeRoot -Root $root
 $config = Get-CWorkConfig
 $statePath = Join-Path $root '.vds\state.json'
 $tokenPath = Join-Path $root '.vds\setup-token.txt'
@@ -59,7 +61,7 @@ foreach ($port in $requiredPorts) {
     if ($owner) { throw "$port numarali port baska bir islem tarafindan kullaniliyor (PID $owner)." }
 }
 
-if (-not (Test-Path -LiteralPath (Join-Path $root 'dist\server\wrangler.json') -PathType Leaf)) {
+if (-not (Test-Path -LiteralPath (Join-Path $runtimeRoot 'dist\server\wrangler.json') -PathType Leaf)) {
     throw 'Uretim derlemesi bulunamadi. Kurulum.ps1 dosyasini yeniden calistirin.'
 }
 if (-not (Test-Path -LiteralPath $tokenPath -PathType Leaf)) {
@@ -72,15 +74,16 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $started = @()
 
 try {
+    $env:CWORK_DATA_ROOT = $root
     Write-CWorkStartupProgress 'Guvenli test motoru baslatiliyor...' 38
-    $runner = Start-Process -FilePath $node -ArgumentList @((Join-Path $root 'tools\evaluator-server.mjs')) `
+    $runner = Start-Process -FilePath $node -ArgumentList @((Join-Path $runtimeRoot 'tools\evaluator-server.mjs')) `
         -WorkingDirectory $root -RedirectStandardOutput (Join-Path $logDirectory "runner-$stamp.out.log") `
         -RedirectStandardError (Join-Path $logDirectory "runner-$stamp.err.log") -WindowStyle Hidden -PassThru
     $started += [pscustomobject]@{ name = 'runner'; pid = $runner.Id; startedAt = $runner.StartTime.ToUniversalTime().ToString('o') }
 
-    $wrangler = Join-Path $root 'node_modules\wrangler\bin\wrangler.js'
+    $wrangler = Join-Path $runtimeRoot 'node_modules\wrangler\bin\wrangler.js'
     $webArguments = @(
-        $wrangler, 'dev', '--config', (Join-Path $root 'dist\server\wrangler.json'),
+        $wrangler, 'dev', '--config', (Join-Path $runtimeRoot 'dist\server\wrangler.json'),
         '--ip', '127.0.0.1', '--port', '3000', '--persist-to', (Join-Path $root '.wrangler\state'),
         '--var', "CWORK_SETUP_TOKEN:$token"
     )
