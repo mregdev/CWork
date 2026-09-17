@@ -774,6 +774,31 @@ body {
 .overview-current-card .review-note {
   transition: border-color 180ms ease, background 180ms ease;
 }
+.overview-enrolled-projects {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.overview-enrolled-projects a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-deep);
+  transition: border-color 180ms ease, background 180ms ease;
+}
+.overview-enrolled-projects a:hover {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+}
+.overview-enrolled-projects a > span { flex: 1; min-width: 0; }
+.overview-enrolled-projects strong { display: block; font-size: 16px; overflow-wrap: anywhere; }
+.overview-enrolled-projects small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted-foreground); }
+.overview-enrolled-projects svg { width: 19px; height: 19px; flex: none; color: var(--primary); }
 .overview-links > a {
   transition: background 180ms ease, color 180ms ease, transform 180ms ease;
 }
@@ -1456,6 +1481,14 @@ body {
   background: color-mix(in srgb, var(--queued) 8%, var(--card));
   color: var(--queued);
 }
+:root:not(.dark) .project-tile:not(.registered):not(.previously-failed) {
+  background: #d4d7da;
+  border-color: #c6cbcf;
+}
+:root:not(.dark) .project-tile.available:not(.registered):not(.previously-failed) > a:hover {
+  background: #c5cbd0;
+  color: var(--foreground);
+}
 .project-tile > a {
   display: grid;
   place-items: center;
@@ -1944,6 +1977,12 @@ body {
   margin-bottom: 18px;
   font-size: 12px;
 }
+.project-pass-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.5;
+}
 .project-score-card.revision .project-result-summary {
   margin: 0 0 14px;
   padding: 18px;
@@ -2322,9 +2361,9 @@ body {
 }
 .profile-badge-staff,
 .user-row .profile-badge-staff {
-  color: #65ead7;
-  background: #063e43d9;
-  box-shadow: 0 0 0 1px #65ead726 inset, 0 0 13px #33d9c240;
+  color: #86e6a3;
+  background: #163b24e6;
+  box-shadow: 0 0 0 1px #86e6a326 inset, 0 0 13px #4bcc7340;
 }
 .profile-badge-admin,
 .user-row .profile-badge-admin {
@@ -2340,8 +2379,8 @@ body {
   gap: 8px;
 }
 .profile-badge-action.staff {
-  color: #168f83;
-  border-color: color-mix(in srgb, #27b9aa 58%, var(--border));
+  color: var(--passed);
+  border-color: color-mix(in srgb, var(--passed) 58%, var(--border));
 }
 .profile-badge-action.admin {
   color: #d84c59;
@@ -3714,8 +3753,8 @@ body {
   font-size: 12px;
 }
 .profile42-pace-pool {
-  --piscine-clock-color: #59d1d1;
-  --piscine-clock-track: #153d4b;
+  --piscine-clock-color: #58a9f5;
+  --piscine-clock-track: #24415d;
 }
 .profile42-pace-pool .profile42-blackhole {
   position: relative;
@@ -3723,20 +3762,26 @@ body {
   overflow: hidden;
   box-sizing: border-box;
   border: 0;
-  background: conic-gradient(
-    from 0deg,
-    var(--piscine-clock-color) 0 var(--piscine-clock-progress),
-    var(--piscine-clock-track) var(--piscine-clock-progress) 360deg
-  );
+  background: #192b35;
   box-shadow: none;
 }
 .profile42-pace-pool .profile42-blackhole::before {
+  content: none;
+}
+.profile42-clock-ring {
   position: absolute;
-  z-index: -1;
-  inset: 4px;
-  border-radius: inherit;
-  background: #192b35;
-  content: '';
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-width: 4;
+  pointer-events: none;
+}
+.profile42-clock-track { stroke: var(--piscine-clock-track); }
+.profile42-clock-fill {
+  stroke: var(--piscine-clock-color);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 600ms ease, stroke 300ms ease;
 }
 .profile42-pace-pool .profile42-blackhole::after {
   content: none;
@@ -3776,6 +3821,7 @@ body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .profile42-clock-fill { transition: none; }
   .profile42-pace-pool .profile42-blackhole::after,
   .profile42-pace-clock-urgent .profile42-blackhole {
     animation: none;

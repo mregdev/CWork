@@ -30,6 +30,7 @@ import type {
 import type { Experience } from '@/lib/experience';
 import type { Enrollment, EvaluationRequestSummary, ProjectData } from '@/lib/profile-types';
 import { gradingPolicy } from '@/lib/grading-policy';
+import { minimumPassingExercises } from '@/lib/grading-policy-data.mjs';
 import type { EffectiveProjectGrade } from '@/lib/server/effective-grades';
 
 type SessionUser = {
@@ -214,6 +215,8 @@ export function ProjectWorkspace({
     : '';
   const displayed = viewingAnother ? latest?.details ?? null : result ?? latest?.details ?? null;
   const policy = gradingPolicy(projectId);
+  const passScore = displayed?.passScore ?? policy.passScore;
+  const minimumExercises = minimumPassingExercises(projectId, passScore);
   const awaitingPeer = Boolean(
     latest?.evaluationPending ||
     (enrollment?.submitted && latest && evaluationRequest?.status !== 'completed'),
@@ -460,7 +463,17 @@ export function ProjectWorkspace({
                   ? 'Önceki proje koşulu tamamlanmadı'
                   : awaitingPeer
                   ? 'Değerlendirme bekleniyor'
-                  : `Geçme notu ${displayed?.passScore ?? policy.passScore}`}
+                  : <>
+                      Geçme notu {passScore}
+                      {minimumExercises !== null ? (
+                        <>
+                          {' · '}En az {minimumExercises}/{project.total} egzersiz
+                          <span className="project-pass-hint" title="Bu, otomatik test eşiğidir. Nihai sonuçta akran değerlendirmesi ve zorunlu kurallar da geçerlidir.">
+                            ex00–ex{String(minimumExercises - 1).padStart(2, '0')} sırayla başarılı olmalı.
+                          </span>
+                        </>
+                      ) : null}
+                    </>}
               </p>
             </div>
             <p className="project-effort">Bireysel · about {project.durationDays ?? 3} days · {project.xp ?? 0} XP</p>

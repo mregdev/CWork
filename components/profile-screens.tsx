@@ -31,6 +31,7 @@ import { AppShell } from '@/components/app-shell';
 import { SubmissionArchive } from '@/components/submission-archive';
 import { EvaluationCriterionRow } from '@/components/evaluation-criterion-row';
 import { evaluationLabel } from '@/lib/evaluation-label';
+import { piscineTimeProgress } from '@/lib/piscine-time-progress.mjs';
 import {
   Select,
   SelectTrigger,
@@ -424,7 +425,7 @@ export function ProfileScreen({ username }: { username: string }) {
     const refresh = () => reload();
     const own = viewerId === profileId;
     if (own) window.addEventListener('53:logtime-recorded', refresh);
-    const timer = own ? null : window.setInterval(refresh, 30_000);
+    const timer = window.setInterval(refresh, 30_000);
     return () => {
       if (own) window.removeEventListener('53:logtime-recorded', refresh);
       if (timer !== null) window.clearInterval(timer);
@@ -448,29 +449,8 @@ export function ProfileScreen({ username }: { username: string }) {
     !hasCursusAccess && piscineTimer.running
       ? piscineTimer.remainingDays ?? 0
       : '∞';
-  const piscineStartedAt = piscineTimer.startedAt
-    ? Date.parse(piscineTimer.startedAt)
-    : Number.NaN;
-  const piscineEffectiveEndsAt = piscineTimer.effectiveEndsAt
-    ? Date.parse(piscineTimer.effectiveEndsAt)
-    : Number.NaN;
-  const piscineTotalMilliseconds =
-    piscineEffectiveEndsAt - piscineStartedAt;
-  const piscineRemainingRatio =
-    piscineTimer.running &&
-    Number.isFinite(piscineTotalMilliseconds) &&
-    piscineTotalMilliseconds > 0
-      ? Math.max(
-          0,
-          Math.min(
-            1,
-            (piscineEffectiveEndsAt - Date.now()) /
-              piscineTotalMilliseconds,
-          ),
-        )
-      : piscineTimer.running
-        ? 0
-        : 1;
+  const { remainingRatio: piscineRemainingRatio, elapsedRatio: piscineElapsedRatio } =
+    piscineTimeProgress(piscineTimer);
   const piscineClockLow =
     !hasCursusAccess &&
     piscineTimer.running &&
@@ -479,17 +459,6 @@ export function ProfileScreen({ username }: { username: string }) {
     piscineClockLow && (piscineTimer.remainingDays ?? 0) <= 1;
   const piscineClockStopped =
     !hasCursusAccess && !piscineTimer.running && !piscineTimer.expired;
-  const piscineElapsedRatio = piscineTimer.running
-    ? 1 - piscineRemainingRatio
-    : piscineClockStopped
-      ? 1
-      : 0;
-  const piscineClockStyle = {
-    '--piscine-clock-progress': `${Math.max(
-      0,
-      Math.min(360, piscineElapsedRatio * 360),
-    )}deg`,
-  } as CSSProperties;
   const enrolled = data.enrollments.filter((e) => e.scope === scope);
   const pendingEnrollments = enrolled.filter((item) => !item.submitted);
   const passed = projects.filter(
@@ -701,9 +670,20 @@ export function ProfileScreen({ username }: { username: string }) {
                   : 'Havuz durduruldu, süre sonsuz'
               }
               className="profile42-blackhole"
-              role="img"
-              style={hasCursusAccess ? undefined : piscineClockStyle}
+              role={!hasCursusAccess && piscineTimer.running ? 'progressbar' : 'img'}
+              aria-valuemin={!hasCursusAccess && piscineTimer.running ? 0 : undefined}
+              aria-valuemax={!hasCursusAccess && piscineTimer.running ? 100 : undefined}
+              aria-valuenow={!hasCursusAccess && piscineTimer.running ? Math.round(piscineElapsedRatio * 100) : undefined}
             >
+              {!hasCursusAccess ? (
+                <svg className="profile42-clock-ring" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle className="profile42-clock-track" cx="50" cy="50" r="47" />
+                  <circle className="profile42-clock-fill" cx="50" cy="50" r="47" pathLength="100"
+                    transform="rotate(-90 50 50)" strokeDasharray="100 100"
+                    strokeDashoffset={100 * (1 - (piscineClockStopped ? 1 : piscineElapsedRatio))}
+                    opacity={piscineClockStopped || piscineElapsedRatio > 0 ? 1 : 0} />
+                </svg>
+              ) : null}
               <strong>{piscineDays}</strong>
               <span>days</span>
             </div>

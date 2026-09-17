@@ -13,7 +13,6 @@ import {
   ChevronRight,
   Clock3,
   Code2,
-  FolderInput,
   GitBranch,
   Lock,
   TerminalSquare,
@@ -993,49 +992,39 @@ export default function LearningWorkspace({
               <Card className="current-card overview-current-card" id="current">
                 <CardHeader>
                   <div>
-                    <CardDescription>AKTİF PROJE</CardDescription>
+                    <CardDescription>AKTİF PROJELER</CardDescription>
                     <CardTitle>
-                      {data.currentFocus
-                        ? data.currentFocus.module
+                      {data.enrollments.length
+                        ? 'Kayıtlı projelerin'
                         : 'Aktif proje yok'}
                     </CardTitle>
                   </div>
-                  <Link
-                    className="current-function"
-                    href={
-                      data.currentFocus
-                        ? `/projects/piscine/${encodeURIComponent(data.currentFocus.moduleId)}`
-                        : '/projects'
-                    }
-                  >
-                    {data.currentFocus ? 'Proje sayfasını aç' : 'Projeleri gör'}
-                  </Link>
                 </CardHeader>
                 <CardContent>
-                  {data.currentFocus ? (
-                    <div className="turn-in-path">
-                      <FolderInput />
-                      <span>
-                        {data.currentFocus.module} klasöründeki bütün
-                        egzersizleri birlikte hazırla. Tek teslim, tek proje
-                        notu.
-                      </span>
+                  {data.enrollments.length ? (
+                    <ul className="overview-enrolled-projects" aria-label="Kayıtlı projeler">
+                      {data.enrollments.map((enrollment) => (
+                        <li key={`${enrollment.scope}:${enrollment.item_id}`}>
+                          <Link href={`/projects/${enrollment.scope}/${encodeURIComponent(enrollment.item_id)}`}>
+                            <GitBranch aria-hidden="true" />
+                            <span>
+                              <strong>{enrollment.title}</strong>
+                              <small>{enrollment.scope === 'piscine' ? 'C Havuzu' : 'Ana eğitim'} · {enrollment.submitted ? 'Teslim edildi' : 'Çalışılıyor'}</small>
+                            </span>
+                            <ChevronRight aria-hidden="true" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="review-note">
+                      <TerminalSquare aria-hidden="true" />
+                      <div>
+                        <strong>Henüz kayıtlı projen yok</strong>
+                        <p>Projeler sayfasından bir projeye kayıt olduğunda burada görünecek.</p>
+                      </div>
                     </div>
-                  ) : null}
-                  <div
-                    className={`review-note review-${data.currentReview.outcome}`}
-                  >
-                    <TerminalSquare />
-                    <div>
-                      <strong>
-                        {data.currentReview.title}
-                        {data.currentReview.score !== null
-                          ? ` · ${data.currentReview.score}/100`
-                          : ''}
-                      </strong>
-                      <p>{data.currentReview.message}</p>
-                    </div>
-                  </div>
+                  )}
                 </CardContent>
               </Card>
             </section>
