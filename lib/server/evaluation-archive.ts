@@ -9,6 +9,16 @@ export async function discardEvaluationArchive(
   projectId: string,
   attemptId: string,
 ): Promise<void> {
+  await deleteEvaluationArchive(userId, projectId, attemptId);
+}
+
+/** Delete one immutable runner archive. The boolean result lets retention
+ * cleanup remove its database pointer only after disk cleanup succeeded. */
+export async function deleteEvaluationArchive(
+  userId: string,
+  projectId: string,
+  attemptId: string,
+): Promise<boolean> {
   try {
     const response = await fetch(ARCHIVE_DELETE_URL, {
       method: 'POST',
@@ -19,10 +29,14 @@ export async function discardEvaluationArchive(
       body: JSON.stringify({ userId, scope: 'piscine', projectId, attemptId }),
       signal: AbortSignal.timeout(5_000),
     });
-    if (!response.ok)
+    if (!response.ok) {
       console.error('Orphan evaluation archive cleanup was rejected:', response.status);
+      return false;
+    }
+    return true;
   } catch (error) {
     console.error('Orphan evaluation archive cleanup failed:', error);
+    return false;
   }
 }
 

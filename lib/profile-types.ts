@@ -119,6 +119,7 @@ export type EvaluationRequestSummary = {
   scope: Scope;
   itemId: string;
   title: string;
+  automatedOutcome: 'passed' | 'revision';
   status: 'open' | 'claimed' | 'completed' | 'cancelled';
   createdAt: string;
   claimedAt: string | null;

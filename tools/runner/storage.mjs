@@ -67,8 +67,14 @@ export async function readArchive(userId, scope, projectId, attemptId) {
  * before removing only that immutable attempt directory. */
 export async function deleteArchive(userId, scope, projectId, attemptId) {
   const parts = identity(userId, scope, projectId, attemptId);
-  const folder = await directory([...parts, 'submissions', attemptId], false);
-  await rm(folder, { recursive: true, force: false });
+  try {
+    const folder = await directory([...parts, 'submissions', attemptId], false);
+    await rm(folder, { recursive: true, force: false });
+  } catch (error) {
+    // Idempotence closes the crash window where disk cleanup succeeded but the
+    // matching database pointer could not yet be removed.
+    if (error?.code !== 'ENOENT') throw error;
+  }
 }
 
 /** Remove every Piscine project/archive for users included in a destructive

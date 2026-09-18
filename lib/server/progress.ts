@@ -19,6 +19,7 @@ import { evaluationHistory } from './profiles';
 import { piscineWriteAccess } from './piscine-clock';
 import { projectRetryCooldowns } from './project-retry-cooldown';
 import { evaluationActivity, releaseExpiredEvaluationClaims } from './evaluation-lifecycle';
+import { peerReviewEligibility } from '../peer-review-eligibility';
 
 type ProgressRow = {
   scope: 'piscine' | 'cursus';
@@ -180,7 +181,7 @@ export async function getUserProgress(userId: string) {
   } catch { /* Older records may lack valid structured feedback. */ }
   const latestAwaitingPeer = Boolean(
     latestEvaluation?.scope === 'piscine' && latestDetails &&
-    latestEvaluation.outcome === 'passed' &&
+    peerReviewEligibility(latestDetails).eligible &&
     !latestDecision &&
     !latestEvaluation.moderation_action,
   );
@@ -206,19 +207,23 @@ export async function getUserProgress(userId: string) {
       try { details = details_json ? JSON.parse(details_json) : null; } catch { /* Keep the recorded grade available. */ }
       const validDetails = isRunnerResult(details, evaluation.item_id) ? details : null;
       const decision = evaluation.moderation_action ? undefined : peers.get(evaluation.id);
+      const learningReview = Boolean(validDetails &&
+        peerReviewEligibility(validDetails).learningReview);
       const evaluationPending = Boolean(
         evaluation.scope === 'piscine' && validDetails &&
-        evaluation.outcome === 'passed' &&
+        peerReviewEligibility(validDetails).eligible &&
         !decision &&
         !evaluation.moderation_action,
       );
       return { ...evaluation,
-        score: evaluationPending ? null : evaluation.score,
+        score: evaluationPending && !learningReview ? null : evaluation.score,
         summary: evaluationPending
-          ? 'Otomatik test tamamlandı. Nihai sonuç için iki tarafın değerlendirme mesajları bekleniyor.'
+          ? learningReview
+            ? 'Otomatik geçiş koşulu sağlanmadı. Bu deneme öğrenme amacıyla akran değerlendirmesine açık; değerlendirme projeyi geçiremez.'
+            : 'Otomatik test tamamlandı. Nihai sonuç için iki tarafın değerlendirme mesajları bekleniyor.'
           : evaluation.summary,
         outcome: decision?.outcome ?? evaluation.outcome,
-        details: evaluationPending ? null : validDetails,
+        details: evaluationPending && !learningReview ? null : validDetails,
         evaluationPending,
         effective: effectiveGrades.some((grade) => grade.evaluationId === evaluation.id),
         peerScore: evaluationPending ? null : (decision?.peer_score ?? null),

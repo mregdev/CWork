@@ -26,6 +26,7 @@ export async function GET(request: Request, context: Context) {
       q.claimed_via_staff_panel AS claimedViaStaffPanel,
       q.created_at AS createdAt, q.claimed_at AS claimedAt,
       q.completed_at AS completedAt, e.scope, e.item_id AS itemId, e.details_json,
+      e.outcome AS automatedOutcome,
       owner.username, owner.display_name AS displayName,
       reviewer.username AS reviewerUsername, reviewer.display_name AS reviewerName,
       CASE WHEN reviewer.role='owner' OR reviewer.profile_admin=1 THEN 'owner'
@@ -91,6 +92,7 @@ export async function GET(request: Request, context: Context) {
         reviewerRole: row.reviewerRole,
         claimedViaStaffPanel: Boolean(row.claimedViaStaffPanel),
         scope: row.scope, itemId: row.itemId, title: info.title,
+        automatedOutcome: row.automatedOutcome,
         createdAt: row.createdAt, claimedAt: row.claimedAt,
         leaseExpiresAt: typeof row.claimedAt === 'string' && Number.isFinite(Date.parse(row.claimedAt))
           ? new Date(Date.parse(row.claimedAt) + REVIEW_LEASE_MS).toISOString()

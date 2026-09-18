@@ -967,6 +967,16 @@ body {
 .piscine-roadmap-page {
   width: 100%;
 }
+.campus-content-piscine {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+.campus-content-piscine > .dashboard-shell {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
 .piscine-roadmap-heading {
   display: flex;
   align-items: flex-end;
@@ -1972,6 +1982,8 @@ body {
 .project-deadline.paused { color: var(--primary); font-weight: 650; }
 .project-submit-notice.cancelled { display: grid; gap: 10px; border-left: 3px solid var(--revision); color: var(--foreground); }
 .project-submit-notice.cancelled button { width: fit-content; }
+.project-submit-notice.learning-review { border-left: 3px solid var(--queued); color: var(--foreground); }
+.project-submit-notice.learning-review strong { color: var(--queued); }
 .admin-automated-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -4685,6 +4697,9 @@ body {
 .admin-evaluation-actions > .form-error { grid-column: 1 / -1; }
 .admin-readonly-notice { display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 11px 14px; border: 1px solid var(--primary); color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, var(--card)); font-size: 13px; }
 .admin-readonly-notice svg { flex: none; width: 17px; }
+.evaluation-learning-notice { display: flex; align-items: center; gap: 10px; margin: 16px 22px 0; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--queued) 70%, var(--border)); color: var(--foreground); background: color-mix(in srgb, var(--queued) 9%, var(--card)); font-size: 13px; }
+.evaluation-learning-notice svg { flex: none; width: 18px; color: var(--queued); }
+.evaluation-learning-notice strong { color: var(--queued); margin-right: 5px; }
 .evaluation-template-sheet { margin-top: 18px; padding: 24px; border: 1px solid var(--border); background: var(--card); }
 .evaluation-template-sheet > header { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .evaluation-template-sheet > header > div { display: flex; align-items: center; gap: 11px; min-width: 0; }

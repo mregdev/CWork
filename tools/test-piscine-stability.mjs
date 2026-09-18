@@ -34,6 +34,8 @@ function fixture() {
   }};
   let actor = { id: 'reviewer', role: 'member' };
   class ProfileError extends Error { constructor(message,status) { super(message); this.status=status; } }
+  const deletedArchives = [];
+  let archiveCleanupAllowed = true;
   const mocks = {
     'lib/server/db': { getDb: () => db },
     'lib/server/auth': { getActualSessionUser: async () => ({...actor, actualRole:actor.role, adminViewMode:'admin'}), isSameOrigin: () => true },
@@ -43,7 +45,11 @@ function fixture() {
     'lib/evaluation-feedback': { isRunnerResult: () => true, applyFeedbackLevel: result => result },
     'lib/server/combined-grades': { decisionStatements: async () => [] },
     'lib/server/evaluation-archive': {
-      discardPiscineArchives: async () => true,
+      deleteEvaluationArchive: async (userId,projectId,attemptId) => {
+        deletedArchives.push({userId,projectId,attemptId});
+        return true;
+      },
+      discardPiscineArchives: async () => archiveCleanupAllowed,
       discardUserArchives: async () => true,
     },
     'lib/curriculum-data': (() => {
@@ -67,7 +73,8 @@ function fixture() {
     if (cache.has(name)) return cache.get(name);
     const exports = {};
     cache.set(name,exports);
-    const source = ts.transpileModule(readFileSync(resolve(root,name+'.ts'),'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    const sourcePath = resolve(root, name.endsWith('.mjs') ? name : name+'.ts');
+    const source = ts.transpileModule(readFileSync(sourcePath,'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,allowJs:true}}).outputText;
     runInNewContext(source, { exports, crypto, Response, Date, console, TextDecoder, setTimeout, clearTimeout,
       require: spec => load(spec.startsWith('@/') ? spec.slice(2) : resolve(dirname(name),spec).slice(root.length+1)) });
     return exports;
@@ -85,7 +92,9 @@ function fixture() {
       VALUES (?,?,'piscine','c00','passed',100,'test','legacy',?)`).run(id,owner,now);
     sql.prepare(`INSERT INTO evaluation_requests(id,evaluation_id,owner_id,status,created_at) VALUES (?,?,?,'open',?)`).run(id,id,owner,now);
   }
-  return { sql,load,pool,request,now,actor: value => { actor=value; } };
+  return { sql,load,pool,request,now,deletedArchives,
+    allowArchiveCleanup: value => { archiveCleanupAllowed=value; },
+    actor: value => { actor=value; } };
 }
 
 test('subtracting days ends the cycle when every adjusted deadline has passed', async () => {
@@ -162,6 +171,87 @@ test('a worse retry cannot replace the best successful project grade', async () 
   insert('pass-after-cutoff','passed',70,'2026-01-05T00:00:00.000Z');
   grades=await f.load('lib/server/effective-grades').effectiveProjectGrades('student');
   assert.equal(grades[0].evaluationId,'pass-after-cutoff'); assert.equal(grades[0].score,70);
+  f.sql.close();
+});
+
+test('archive retention keeps attempt history but only latest and best successful sources', async () => {
+  const f=fixture();
+  const insert=(id,outcome,score,createdAt)=>{
+    f.sql.prepare(`INSERT INTO evaluations
+      (id,user_id,scope,item_id,outcome,score,summary,reviewer,created_at)
+      VALUES (?,'student','piscine','c00',?,?,?,'tester',?)`)
+      .run(id,outcome,score,id,createdAt);
+    f.sql.prepare('INSERT INTO evaluation_archives(evaluation_id,created_at) VALUES (?,?)')
+      .run(id,createdAt);
+  };
+  const old='10000000-0000-4000-8000-000000000001';
+  const best='10000000-0000-4000-8000-000000000002';
+  const latest='10000000-0000-4000-8000-000000000003';
+  insert(old,'revision',20,'2026-01-01T00:00:00.000Z');
+  insert(best,'passed',90,'2026-01-02T00:00:00.000Z');
+  insert(latest,'revision',30,'2026-01-03T00:00:00.000Z');
+
+  await f.load('lib/server/archive-retention').prunePiscineEvaluationArchives('student','c00');
+  assert.deepEqual(f.deletedArchives.map(item=>item.attemptId),[old]);
+  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM evaluations').get().n,3);
+  assert.deepEqual(
+    f.sql.prepare('SELECT evaluation_id FROM evaluation_archives ORDER BY evaluation_id').all().map(row=>row.evaluation_id),
+    [best,latest],
+  );
+
+  const newBest='10000000-0000-4000-8000-000000000004';
+  insert(newBest,'passed',100,'2026-01-04T00:00:00.000Z');
+  await f.load('lib/server/archive-retention').prunePiscineEvaluationArchives('student','c00');
+  assert.deepEqual(f.deletedArchives.map(item=>item.attemptId),[old,latest,best]);
+  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM evaluations').get().n,4);
+  assert.deepEqual(
+    f.sql.prepare('SELECT evaluation_id FROM evaluation_archives').all().map(row=>row.evaluation_id),
+    [newBest],
+  );
+  f.sql.close();
+});
+
+test('meaningful automated failures may be reviewed but can never become a pass', async () => {
+  const f=fixture(); f.pool(); f.actor({id:'student',role:'member'});
+  f.sql.prepare("INSERT INTO project_enrollments(user_id,scope,item_id,created_at) VALUES ('student','piscine','c00',?)").run(f.now);
+  const result={
+    module:'c00',policyVersion:'53-grading-v4',outcome:'revision',score:10,passScore:60,maxScore:100,
+    submitted:2,passed:1,total:8,
+    results:[
+      {id:'ex00',title:'first',status:'passed',stage:'complete',message:'',durationMs:1},
+      {id:'ex01',title:'second',status:'failed',stage:'output',message:'wrong',durationMs:1},
+    ],
+  };
+  const eligibility=f.load('lib/peer-review-eligibility').peerReviewEligibility(result);
+  assert.equal(eligibility.eligible,true); assert.equal(eligibility.learningReview,true);
+  const context={enrollmentCreatedAt:f.now,cycleStartedAt:f.sql.prepare('SELECT started_at FROM piscine_clock WHERE id=1').get().started_at};
+  const evaluationId='30000000-0000-4000-8000-000000000001';
+  await f.load('lib/server/evaluations').recordAutomatedEvaluation('student',result,context,evaluationId);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM project_enrollments WHERE user_id='student' AND item_id='c00'").get().n,1);
+  assert.match(f.sql.prepare("SELECT current_exercise FROM progress WHERE user_id='student' AND item_id='c00'").get().current_exercise,/öğrenme/i);
+
+  const opened=await f.load('app/api/evaluation-requests/route').POST(new Request('http://localhost/api/evaluation-requests',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({evaluationId}),
+  }));
+  assert.equal(opened.status,'open');
+  assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE evaluation_id=?").get(evaluationId).status,'open');
+  const final=f.load('lib/grading-policy').assessCombined(result,100,true);
+  assert.equal(final.outcome,'revision');
+  assert.match(final.reason,/Otomatik test geçme koşulu/);
+  f.sql.close();
+});
+
+test('empty or rule-breaking automated failures stay closed to peer review', () => {
+  const f=fixture();
+  const eligibility=f.load('lib/peer-review-eligibility').peerReviewEligibility;
+  const base={module:'c00',policyVersion:'53-grading-v4',outcome:'revision',score:0,passed:0,total:8};
+  assert.equal(eligibility({...base,results:[
+    {id:'ex00',status:'failed',stage:'compile'},
+  ]}).eligible,false);
+  assert.equal(eligibility({...base,score:10,passed:1,results:[
+    {id:'ex00',status:'passed',stage:'complete'},
+    {id:'ex01',status:'failed',stage:'rules'},
+  ]}).eligible,false);
   f.sql.close();
 });
 
@@ -436,6 +526,10 @@ test('starting a pool preserves work; destructive pool resets are separate and p
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM peer_reviews WHERE evaluation_id='preserved-eval'").get().n,0);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE id='preserved-eval'").get().n,1);
   assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,10);
+  f.allowArchiveCleanup(false);
+  assert.equal((await post({action:'reset_projects',confirmation:'TÜM HAVUZ PROJELERİNİ SİL'})).status,503);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE id='preserved-eval'").get().n,1);
+  f.allowArchiveCleanup(true);
   await post({action:'reset_projects',confirmation:'TÜM HAVUZ PROJELERİNİ SİL'});
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE scope='piscine'").get().n,0);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM progress WHERE scope='piscine'").get().n,0);

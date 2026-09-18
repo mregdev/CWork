@@ -5,6 +5,7 @@ import type { Rubric } from '@/lib/project-reviews';
 import { decisionStatements } from '@/lib/server/combined-grades';
 import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
 import { releaseExpiredEvaluationClaims } from '@/lib/server/evaluation-requests';
+import { prunePiscineEvaluationArchives } from '@/lib/server/archive-retention';
 export const dynamic = 'force-dynamic';
 function comment(value: unknown): string {
   if (typeof value !== 'string' || value.trim().length < 3 || value.trim().length > 2000) throw new ProfileError('Yorum 3–2000 karakter olmalı.', 400);
@@ -16,13 +17,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     await releaseExpiredEvaluationClaims();
     const body = await smallJson(request);
     const row = await getDb().prepare(`SELECT r.evaluation_id, r.reviewer_id, r.status, r.rubric_json, r.feedback_at, r.score,
-      e.user_id, e.scope, q.status AS request_status, a.action AS moderation_action
+      e.user_id, e.scope, e.item_id, q.status AS request_status, a.action AS moderation_action
       ,q.id AS request_id,q.claimed_via_staff_panel
       FROM peer_reviews r JOIN evaluations e ON e.id = r.evaluation_id
       LEFT JOIN evaluation_requests q ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
       LEFT JOIN evaluation_admin_actions a ON a.evaluation_id=r.evaluation_id
       WHERE r.id = ?`)
-      .bind(id).first<{ evaluation_id: string; reviewer_id: string; user_id: string; scope: string;
+      .bind(id).first<{ evaluation_id: string; reviewer_id: string; user_id: string; scope: string; item_id: string;
         status: string; rubric_json: string; feedback_at: string | null; score: number | null;
         request_status: string | null; moderation_action: string | null; request_id: string | null;
         claimed_via_staff_panel: number | boolean | null }>();
@@ -118,6 +119,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       }
       const [result] = await getDb().batch([update, ...finalize]);
       if (!result.meta.changes) throw new ProfileError('Geri bildirim zaten kaydedilmiş. Sayfayı yenile.', 409);
+      if (row.scope === 'piscine')
+        await prunePiscineEvaluationArchives(row.user_id, row.item_id);
       return { ok: true };
     }
     throw new ProfileError('Bilinmeyen değerlendirme işlemi.', 400);

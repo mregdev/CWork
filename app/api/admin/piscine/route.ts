@@ -60,6 +60,12 @@ export async function POST(request: Request) {
       db.prepare(`SELECT id FROM users WHERE ${POOL_STUDENT}`).all<{ id: string }>(),
     ]);
     const detail = `${Number(counts?.enrollments ?? 0)} kayıt, ${Number(counts?.evaluations ?? 0)} teslim/değerlendirme ve ${Number(counts?.progress ?? 0)} ilerleme kaydı silindi.`;
+    // Do not orphan source folders by deleting their database ownership first.
+    // If the local runner is unavailable, leave every record intact so the
+    // administrator can safely retry the same destructive operation.
+    const archivesCleared = await discardPiscineArchives(poolUsers.results.map((user) => user.id));
+    if (!archivesCleared)
+      return jsonError('Proje arşivleri temizlenemedi. Hiçbir proje kaydı silinmedi; test motorunu kontrol edip tekrar dene.', 503);
     await db.batch([
       db.prepare(`DELETE FROM evaluation_locks WHERE user_id IN (${poolIds})`),
       db.prepare(`DELETE FROM project_enrollments WHERE scope='piscine' AND user_id IN (${poolIds})`),
@@ -68,7 +74,6 @@ export async function POST(request: Request) {
       db.prepare(`DELETE FROM piscine_results WHERE user_id IN (${poolIds})`),
       adminActivity(admin.id, 'pool_projects_reset', null, detail),
     ]);
-    const archivesCleared = await discardPiscineArchives(poolUsers.results.map((user) => user.id));
     return Response.json({ ok: true, ...counts, archivesCleared });
   }
 

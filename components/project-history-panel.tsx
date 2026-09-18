@@ -79,6 +79,7 @@ export function ProjectHistoryPanel({
       {data && !marks.length ? <p className="embedded-history-state"><Clock3 /> Henüz bir deneme yok.</p> : null}
       {marks.map((mark) => {
         const pending = mark.evaluationPending || mark.id === pendingEvaluationId;
+        const learningReview = pending && mark.outcome === 'revision';
         const bonus = (score(mark) ?? 0) > 100;
         const withdrawn = mark.reviewer === 'Öğrenci' &&
           mark.summary === 'Proje kaydı öğrenci tarafından bırakıldı.';
@@ -94,8 +95,8 @@ export function ProjectHistoryPanel({
               </span>
               <span className={pending ? 'waiting' : mark.outcome === 'passed' ? bonus ? 'passed bonus' : 'passed' : 'revision'}>
                 {pending ? <Clock3 /> : mark.outcome === 'passed' ? bonus ? <CheckCheck /> : <Check /> : <X />}
-                <b>{pending ? 'Değerlendirme bekleniyor' : evaluationLabel(mark.outcome, mark.details)}</b>
-                {pending && showPendingAutomatedScore && mark.score !== null ? (
+                <b>{pending ? learningReview ? 'Öğrenme değerlendirmesi' : 'Değerlendirme bekleniyor' : evaluationLabel(mark.outcome, mark.details)}</b>
+                {pending && (showPendingAutomatedScore || learningReview) && mark.score !== null ? (
                   <strong>Otomatik {mark.score}/100</strong>
                 ) : !pending && score(mark) !== null ? (
                   <strong>{score(mark)}/100</strong>
@@ -107,6 +108,8 @@ export function ProjectHistoryPanel({
               <p>
                 {withdrawn
                   ? 'Bu proje öğrenci tarafından bırakıldı.'
+                  : pending && learningReview
+                  ? 'Otomatik geçiş koşulu sağlanmadı. Bu görüşme geri bildirim içindir ve projeyi başarılı duruma getiremez.'
                   : pending && !showPendingAutomatedScore
                   ? 'Otomatik test tamamlandı. Nihai sonuç için değerlendirici ve proje sahibinin mesajları bekleniyor.'
                   : mark.summary}

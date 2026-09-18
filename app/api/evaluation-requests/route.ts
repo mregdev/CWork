@@ -4,6 +4,8 @@ import { ProfileError } from '@/lib/server/profiles';
 import { visibleEvaluationRequests } from '@/lib/server/evaluation-requests';
 import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
 import { expireOverduePiscineEnrollments } from '@/lib/server/enrollment-expiry';
+import { isRunnerResult } from '@/lib/evaluation-feedback';
+import { peerReviewEligibility } from '@/lib/peer-review-eligibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +32,7 @@ export function POST(request: Request) {
       WHERE reviewer_id=? AND status='claimed' AND claimed_via_staff_panel=0 LIMIT 1`).bind(user.id).first();
     if (reviewing)
       throw new ProfileError('Üstlendiğin değerlendirme tamamlanmadan kendi projen için değerlendirme çağıramazsın.', 409);
-    const evaluation = await db.prepare(`SELECT e.id, e.user_id, e.scope, e.item_id
+    const evaluation = await db.prepare(`SELECT e.id, e.user_id, e.scope, e.item_id,e.outcome,e.details_json
       FROM evaluations e
       WHERE e.id=? AND e.user_id=? AND e.scope='piscine'
         AND e.id=(SELECT e2.id FROM evaluations e2
@@ -39,9 +41,20 @@ export function POST(request: Request) {
         AND EXISTS(SELECT 1 FROM evaluation_archives a WHERE a.evaluation_id=e.id)
         AND NOT EXISTS(SELECT 1 FROM evaluation_admin_actions a WHERE a.evaluation_id=e.id)`)
       .bind(body.evaluationId, user.id)
-      .first<{ id: string; user_id: string; scope: 'piscine'; item_id: string }>();
+      .first<{ id: string; user_id: string; scope: 'piscine'; item_id: string; outcome: 'passed' | 'revision'; details_json: string | null }>();
     if (!evaluation)
       throw new ProfileError('Yalnızca son, arşivlenmiş ve geçerli havuz teslimini değerlendirmeye açabilirsin.', 409);
+    let savedResult: unknown = null;
+    try { savedResult = JSON.parse(evaluation.details_json ?? 'null'); }
+    catch { /* Malformed historical records fail closed. */ }
+    const validRunnerResult = savedResult && isRunnerResult(savedResult, evaluation.item_id)
+      ? savedResult
+      : null;
+    // Historical successful records may predate structured runner details.
+    // Failed learning reviews, however, always require a verifiable result.
+    if ((validRunnerResult && !peerReviewEligibility(validRunnerResult).eligible) ||
+      (!validRunnerResult && evaluation.outcome !== 'passed'))
+      throw new ProfileError('Bu teslim akran değerlendirmesi için yeterli çalışan kod içermiyor.', 409);
     const enrollment = await db.prepare(`SELECT 1 AS found FROM project_enrollments
       WHERE user_id=? AND scope='piscine' AND item_id=?`)
       .bind(user.id, evaluation.item_id).first();

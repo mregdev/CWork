@@ -856,7 +856,9 @@ export default function LearningWorkspace({
           ? 'campus-content-projects'
           : view === 'cursus'
             ? 'campus-content-cursus'
-            : undefined
+            : view === 'piscine'
+              ? 'campus-content-piscine'
+              : undefined
       }
     >
       <div className="dashboard-shell">
@@ -1105,7 +1107,7 @@ export default function LearningWorkspace({
                   <MemberAvatar id={item.ownerId} name={item.displayName} />
                   <span>
                     <strong>{item.displayName} · {item.title}</strong>
-                    <small>@{item.username} · akran savunması bekliyor</small>
+                    <small>@{item.username} · {item.automatedOutcome === 'revision' ? 'öğrenme değerlendirmesi' : 'akran savunması'} bekliyor</small>
                   </span>
                   {item.ownerId === user.id ? <b>Senin çağrın</b> : (
                     <Button disabled={claimingEvaluation !== null || data.piscineReadOnly} onClick={() => void claimEvaluation(item.id)}>

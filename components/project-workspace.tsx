@@ -32,7 +32,6 @@ import type {
 import type { Experience } from '@/lib/experience';
 import type { Enrollment, EvaluationRequestSummary, ProjectData, ProjectRetryCooldown } from '@/lib/profile-types';
 import { gradingPolicy } from '@/lib/grading-policy';
-import { minimumPassingExercises } from '@/lib/grading-policy-data.mjs';
 import type { EffectiveProjectGrade } from '@/lib/server/effective-grades';
 
 type SessionUser = {
@@ -227,21 +226,16 @@ export function ProjectWorkspace({
           .map((item) => `${item.id}:${item.status}:${item.reviewStatus ?? ''}:${item.feedbackAt ?? ''}`),
       ].join('|')
     : '';
-  const policy = gradingPolicy(projectId);
-  const passScore = policy.passScore;
-  const minimumExercises = minimumPassingExercises(projectId, passScore);
-  const requiredExerciseLabels = policy.requiredExercises.map((id: string) => {
-    const exercise = project?.exercises.find((item) => item.id === id);
-    return exercise ? `${id} · ${exercise.title}` : id;
-  });
+  const passScore = gradingPolicy(projectId).passScore;
   const awaitingPeer = Boolean(
     latest?.evaluationPending ||
     (enrollment?.submitted && latest && evaluationRequest?.status !== 'completed'),
   );
+  const learningReview = Boolean(awaitingPeer && latest?.outcome === 'revision');
   const rawScore = result?.score ?? latest?.combinedScore ?? latest?.score ?? effectiveGrade?.score ?? null;
   const score = enrollment && !enrollment.submitted
     ? null
-    : awaitingPeer
+    : awaitingPeer && !learningReview
       ? null
       : rawScore;
   const bonusScore = score !== null && score > 100;
@@ -500,28 +494,8 @@ export function ProjectWorkspace({
                 {enrollmentLocked && !viewingAnother && !enrollment
                   ? 'Önceki proje koşulu tamamlanmadı'
                   : awaitingPeer
-                  ? 'Değerlendirme bekleniyor'
-                  : <>
-                      Geçme notu {passScore}
-                      {enrollment && minimumExercises !== null ? (
-                        <>
-                          {' · '}En az {minimumExercises}/{project.total} egzersiz
-                          <span className="project-pass-hint" title="Bu, otomatik test eşiğidir. Nihai sonuçta akran değerlendirmesi ve zorunlu kurallar da geçerlidir.">
-                            ex00–ex{String(minimumExercises - 1).padStart(2, '0')} sırayla başarılı olmalı.
-                          </span>
-                          {requiredExerciseLabels.length ? (
-                            <span className="project-required-hint">
-                              Zorunlu kazanım: {requiredExerciseLabels.join(', ')}
-                            </span>
-                          ) : null}
-                          {policy.maxScore > 100 ? (
-                            <span className="project-bonus-hint">
-                              <Star /> Bonus egzersizi tamamlayanlar 125/100&apos;e kadar çıkabilir.
-                            </span>
-                          ) : null}
-                        </>
-                      ) : null}
-                    </>}
+                  ? learningReview ? 'Geçişsiz öğrenme değerlendirmesi' : 'Değerlendirme bekleniyor'
+                  : `Geçme notu ${passScore}`}
               </p>
             </div>
             <p className="project-effort">Bireysel · about {project.durationDays ?? 3} days · {project.xp ?? 0} XP</p>
@@ -624,7 +598,7 @@ export function ProjectWorkspace({
                           : 'Kayıt yok'
                   : enrollment
                     ? awaitingPeer
-                      ? 'Değerlendirme bekleniyor'
+                      ? learningReview ? 'Öğrenme değerlendirmesi' : 'Değerlendirme bekleniyor'
                       : enrollment.submitted
                       ? 'Teslim edildi'
                       : 'Kayıtlı · Bekliyor'
@@ -687,13 +661,14 @@ export function ProjectWorkspace({
                 </p>
               ) : enrollment.submitted ? (
                 <div className="project-submit-actions project-evaluation-open">
+                  {learningReview ? <p className="project-submit-notice learning-review"><strong>Otomatik puan geçmek için yeterli değil.</strong> Kodunda anlamlı ilerleme bulunduğu için geri bildirim amacıyla akran değerlendirmesi açabilirsin. Bu değerlendirme projeyi geçiremez.</p> : null}
                   {!evaluationRequest ? (
                     <Button disabled={busy || !latest || data.piscineReadOnly} onClick={openEvaluation}>
                       {busy ? <Spinner /> : <Clock3 />}
-                      Değerlendirmeye aç
+                      {learningReview ? 'Öğrenme değerlendirmesine aç' : 'Değerlendirmeye aç'}
                     </Button>
                   ) : evaluationRequest.status === 'open' ? (
-                    <p className="project-submit-notice">Değerlendirme çağrısı açık · başka bir öğrencinin üstlenmesi bekleniyor.</p>
+                    <p className="project-submit-notice">{learningReview ? 'Öğrenme değerlendirmesi' : 'Değerlendirme'} çağrısı açık · başka bir öğrencinin üstlenmesi bekleniyor.</p>
                   ) : evaluationRequest.status === 'claimed' ? (
                     <div className="project-submit-notice">
                       <p>{evaluationRequest.reviewStatus === 'completed' && !evaluationRequest.feedbackAt

@@ -16,6 +16,7 @@ import {
   normalizeProfileTheme,
 } from '../profile-appearance';
 import { effectiveProjectGrades } from './effective-grades';
+import { peerReviewEligibility } from '../peer-review-eligibility';
 import {
   piscineTimer,
   piscineTimerForUser,
@@ -189,7 +190,7 @@ export async function profileMarks(
       evaluationPending: Boolean(
         !action && !decision && mark.scope === 'piscine' &&
         ((evaluation_status === 'open' || evaluation_status === 'claimed') ||
-          (details_json !== null && mark.outcome === 'passed'))
+          (details && peerReviewEligibility(details).eligible))
       ),
     };
   });
@@ -201,7 +202,7 @@ export function redactPendingEvaluationScores(
 ): Mark[] {
   if (allowAutomatedScore) return marks;
   return marks.map((mark) =>
-    mark.evaluationPending
+    mark.evaluationPending && mark.outcome === 'passed'
       ? {
           ...mark,
           score: null,

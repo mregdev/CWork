@@ -11,6 +11,7 @@ import { consumeRateLimit } from '@/lib/server/rate-limit';
 import { jsonError, rateLimitError } from '@/lib/server/responses';
 import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
 import { discardEvaluationArchive } from '@/lib/server/evaluation-archive';
+import { prunePiscineEvaluationArchives } from '@/lib/server/archive-retention';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,6 +114,7 @@ export async function POST(request: Request) {
       await discardEvaluationArchive(user.id, moduleId, evaluationId);
       throw error;
     }
+    await prunePiscineEvaluationArchives(user.id, moduleId);
     return Response.json(applyFeedbackLevel(runnerBody, attempt));
   }
   catch (error) {

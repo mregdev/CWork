@@ -24,6 +24,7 @@ export type SessionData = {
     reviewerUsername: string; reviewerName: string; scope: 'piscine' | 'cursus';
     reviewerRole: 'owner' | 'staff' | 'member';
     claimedViaStaffPanel: boolean;
+    automatedOutcome: 'passed' | 'revision';
     itemId: string; title: string; createdAt: string; claimedAt: string | null;
     leaseExpiresAt: string | null;
     completedAt: string | null; repositoryUrl: string | null; commitSha: string | null;
@@ -178,6 +179,7 @@ export function EvaluationSessionScreen({
           <b className={conversationCompleted ? 'completed' : 'active'}>{adminReadOnly ? <LockKeyhole /> : conversationCompleted ? <Check /> : <Clock3 />}{adminReadOnly ? 'ADMIN · SALT OKUNUR' : conversationCompleted ? 'Tamamlandı' : reviewSubmitted ? 'Proje sahibinin yanıtı bekleniyor' : 'Değerlendirme sürüyor'}</b>
         </header>}
         {adminReadOnly ? <output className="admin-readonly-notice"><Eye aria-hidden="true" /> Bu oturumu yönetici olarak salt okunur görüntülüyorsun; puan, kutu ve yorum değiştirilemez.</output> : null}
+        {data.session.automatedOutcome === 'revision' ? <output className="evaluation-learning-notice"><MessageSquare aria-hidden="true" /><span><strong>Öğrenme değerlendirmesi</strong> Otomatik geçme koşulu sağlanmadı. Bu görüşme geri bildirim içindir ve projeyi başarılı duruma getiremez.</span></output> : null}
         {!adminReadOnly && data.piscineReadOnly ? <output className="piscine-readonly-notice"><Clock3 /><span><strong>Havuz süren tamamlandı.</strong> Bu değerlendirme artık salt okunur.</span></output> : null}
         {!conversationCompleted && data.session.status === 'claimed' ? <div className="evaluation-lease-bar">
           <span><Clock3 /><b>{leaseLabel(leaseRemaining)}</b><small>Değerlendirmeyi iki tarafın da tamamlaması için kalan süre</small></span>

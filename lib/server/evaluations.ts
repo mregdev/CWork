@@ -8,6 +8,7 @@ import { getDb } from '@/lib/server/db';
 import { applyFeedbackLevel } from '@/lib/evaluation-feedback';
 import { expireOverduePiscineEnrollments } from './enrollment-expiry';
 import { readPiscineClock } from './piscine-clock';
+import { peerReviewEligibility } from '../peer-review-eligibility';
 
 const AUTOMATED_REVIEWER = 'CWork Tester';
 
@@ -73,10 +74,11 @@ export async function recordAutomatedEvaluation(
   const failed = result.results.filter((exercise) => exercise.status === 'failed' && exercise.stage !== 'review');
   const firstFailed = failed[0] ?? null;
   const omitted = Math.max(0, result.total - result.results.length);
+  const peerEligibility = peerReviewEligibility(result);
   const now = new Date().toISOString();
   const summary = result.outcome === 'passed'
     ? `${result.score}/100 puanla otomatik aşamayı geçti${result.score > 100 ? ' ve bonus kazandı' : ''}; ${result.passed + pending.length}/${result.results.length} teslim edilen egzersizin davranışı onaylandı.${pending.length ? ` Yöntemi akran incelemesinde doğrulanacaklar: ${pending.map((exercise) => exercise.id).join(', ')}.` : ''}${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}`
-    : `${result.score}/100 puan; ${result.passed}/${result.results.length} teslim edilen egzersiz onaylandı.${failed.length ? ' Tekrar gerekenler: ' + failed.map((exercise) => exercise.id).join(', ') + '.' : ''}${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}${pending.length ? ' Çıktısı doğru, puan kırılmadan akran incelemesi bekleyenler: ' + pending.map((exercise) => exercise.id).join(', ') + '.' : ''}`;
+    : `${result.score}/100 puan; ${result.passed}/${result.results.length} teslim edilen egzersiz onaylandı.${failed.length ? ' Tekrar gerekenler: ' + failed.map((exercise) => exercise.id).join(', ') + '.' : ''}${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}${pending.length ? ' Çıktısı doğru, puan kırılmadan akran incelemesi bekleyenler: ' + pending.map((exercise) => exercise.id).join(', ') + '.' : ''}${peerEligibility.learningReview ? ' Otomatik geçiş sağlanmadı; bu deneme yalnızca öğrenme amacıyla akran değerlendirmesine açılabilir.' : ''}`;
   const statements: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO evaluations (
@@ -115,16 +117,24 @@ export async function recordAutomatedEvaluation(
     );
   }
 
-  if (result.outcome === 'passed') {
+  if (peerEligibility.eligible) {
     statements.push(
       db.prepare(
         `INSERT INTO progress (user_id, scope, item_id, status, completed, current_exercise, updated_at)
-         VALUES (?, 'piscine', ?, 'active', ?, 'Teslim edildi · akran değerlendirmesine aç', ?)
+         VALUES (?, 'piscine', ?, 'active', ?, ?, ?)
          ON CONFLICT(user_id, scope, item_id) DO UPDATE SET
            status = CASE WHEN progress.status='passed' THEN 'passed' ELSE 'active' END,
            completed = MAX(progress.completed, excluded.completed),
            current_exercise = excluded.current_exercise, updated_at = excluded.updated_at`,
-      ).bind(userId, result.module, result.passed, now),
+      ).bind(
+        userId,
+        result.module,
+        result.passed,
+        peerEligibility.learningReview
+          ? 'Otomatik puan yetersiz · öğrenme değerlendirmesine aç'
+          : 'Teslim edildi · akran değerlendirmesine aç',
+        now,
+      ),
     );
   } else {
     statements.push(

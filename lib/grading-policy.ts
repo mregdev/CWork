@@ -34,9 +34,13 @@ export function assessCombined(
   // For an uncertain generation check, the reviewer must explicitly confirm
   // every rubric item. A high average alone cannot resolve the uncertainty.
   const reviewConfirmed = !pending || (pendingMethodsConfirmed ?? peer === 100);
-  const passed = policy.supported && score >= policy.threshold && blockers.length === 0 && reviewConfirmed;
+  // A learning review can explain an automated failure, but peer points must
+  // never override the missing automatic pass condition.
+  const automaticPassed = result.outcome === 'passed';
+  const passed = policy.supported && automaticPassed && score >= policy.threshold && blockers.length === 0 && reviewConfirmed;
   return { score, outcome: passed ? 'passed' as const : 'revision' as const,
-    reason: blockers.length ? 'Zorunlu kazanım veya çalıştırma koşulu eksik: ' + blockers.map((r) => r.id).join(', ')
+    reason: !automaticPassed ? 'Otomatik test geçme koşulu sağlanmadı; akran değerlendirmesi öğrenme amacıyla tamamlandı.'
+      : blockers.length ? 'Zorunlu kazanım veya çalıştırma koşulu eksik: ' + blockers.map((r) => r.id).join(', ')
       : !reviewConfirmed ? 'Kazanım incelemesinde tüm kontrol maddeleri doğrulanmadı.'
       : score < policy.threshold ? 'Birleşik puan geçme eşiğinin altında.' : 'Birleşik puan ve zorunlu kazanımlar yeterli.' };
 }

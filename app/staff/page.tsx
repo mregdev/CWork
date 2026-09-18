@@ -72,7 +72,7 @@ export default function StaffPage() {
           <header><h2>Tüm bekleyen çağrılar</h2><strong>{open.length}</strong></header>
           {!open.length ? <div className="staff-queue-empty"><ClipboardCheck /><span>Bekleyen değerlendirme yok.</span></div> : open.map((item) => <article className="staff-evaluation-row" key={item.id}>
             <MemberAvatar id={item.ownerId} name={item.displayName} />
-            <span><b>{item.title}</b><small>{item.displayName} · @{item.username}</small></span>
+            <span><b>{item.title}</b><small>{item.displayName} · @{item.username}{item.automatedOutcome === 'revision' ? ' · öğrenme değerlendirmesi' : ''}</small></span>
             <time>{new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(item.createdAt))}</time>
             <Button disabled={claiming !== null || item.ownerId === data.viewerId} onClick={() => void claim(item)}>{claiming === item.id ? <Spinner /> : <ShieldCheck />} Yetkili olarak üstlen</Button>
           </article>)}
@@ -81,4 +81,3 @@ export default function StaffPage() {
     </section>
   </AppShell>;
 }
-
