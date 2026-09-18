@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { ApiError, requestJson } from '@/lib/client-api';
+import { useConfirmationDialog } from '@/components/confirmation-dialog';
 import type { PiscineModule, ProgressStatus } from '@/lib/curriculum-data';
 import type {
   AutomatedEvaluationResult,
@@ -97,6 +98,7 @@ export function ProjectWorkspace({
   evaluationId?: string;
 }) {
   const router = useRouter();
+  const { confirm, confirmationDialog } = useConfirmationDialog();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [data, setData] = useState<ProjectProgress | null>(null);
   const [viewedProject, setViewedProject] = useState<ProjectData | null>(null);
@@ -295,9 +297,10 @@ export function ProjectWorkspace({
   async function enroll() {
     if (viewingAnother || !project || busy || enrollment || enrollmentLocked || retryRemainingSeconds > 0) return;
     const retrying = project.status === 'passed' || project.status === 'revision' || outcome === 'revision';
-    if (retrying && !window.confirm(
-      `${project.title} projesine yeniden kayıt olmak istediğine emin misin? Yeni bir deneme başlatılacak.`,
-    )) return;
+    if (retrying && !await confirm({
+      title: 'Projeye yeniden kayıt olunsun mu?',
+      description: `${project.title} için yeni bir deneme başlatılacak. Önceki başarılı notun daha düşük sonuçta korunur.`,
+    })) return;
     setBusy(true);
     setError('');
     try {
@@ -318,9 +321,12 @@ export function ProjectWorkspace({
 
   async function withdraw() {
     if (viewingAnother || !project || busy || !enrollment || evaluationRequest?.status === 'claimed') return;
-    if (!window.confirm(
-      `${project.title} projesinden çıkmak istediğine emin misin? Bu işlem başarısız deneme olarak kaydedilir ve retry sayısını artırır.`,
-    )) return;
+    if (!await confirm({
+      title: 'Projeden çıkılsın mı?',
+      description: `${project.title} projesi bırakılacak. Bu işlem başarısız deneme olarak kaydedilir ve tekrar sayısını artırır.`,
+      confirmLabel: 'Evet, projeden çık',
+      destructive: true,
+    })) return;
     setBusy(true);
     setError('');
     try {
@@ -444,6 +450,7 @@ export function ProjectWorkspace({
     ['active', 'revision', 'passed'].includes(project.status);
   return (
     <AppShell user={user} busy={busy}>
+      {confirmationDialog}
       <div className="project-workspace">
         <Link
           className="project-workspace-back"

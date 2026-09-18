@@ -21,6 +21,7 @@ import { SubmissionArchive } from '@/components/submission-archive';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { requestJson } from '@/lib/client-api';
+import { useTextPromptDialog } from '@/components/confirmation-dialog';
 import type { Experience } from '@/lib/experience';
 import type { Enrollment, Mark } from '@/lib/profile-types';
 import { projectEvaluationHref } from '@/lib/project-reviews';
@@ -88,6 +89,7 @@ function attemptScore(mark: Mark) {
 }
 
 export function AdminStudentInspection({ userId }: { userId: string }) {
+  const { ask, promptDialog } = useTextPromptDialog();
   const [data, setData] = useState<InspectionData | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -118,9 +120,15 @@ export function AdminStudentInspection({ userId }: { userId: string }) {
   async function moderate(mark: Mark, action: 'invalidate' | 'cheating') {
     if (moderating) return;
     const label = action === 'cheating' ? 'Cheating · -53' : 'Projeyi geçersiz say · 0';
-    const reason = window.prompt(
-      `${label} kararı için en az 3 karakterlik gerekçe yaz. Bu denemenin proje notu ve verdiği XP yeniden hesaplanacak:`,
-    )?.trim();
+    const reason = await ask({
+      title: `${label} kararı uygulansın mı?`,
+      description: 'Bu denemenin proje notu ve verdiği XP yeniden hesaplanacak. İşlem günlüğe kaydedilir.',
+      label: 'Karar gerekçesi',
+      placeholder: 'En az 3 karakterlik açıklama yaz…',
+      minimumLength: 3,
+      confirmLabel: 'Evet, kararı uygula',
+      destructive: true,
+    });
     if (!reason) return;
     setModerating(`${mark.id}:${action}`);
     setError('');
@@ -203,6 +211,7 @@ export function AdminStudentInspection({ userId }: { userId: string }) {
 
   return (
     <AppShell>
+      {promptDialog}
       <main className="admin-inspection-page">
         <Link className="profile-back" href="/users">
           <ArrowLeft /> Kullanıcılara dön

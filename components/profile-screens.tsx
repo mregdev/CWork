@@ -28,6 +28,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { MemberAvatar } from '@/components/member-avatar';
 import { AppShell } from '@/components/app-shell';
+import { useTextPromptDialog } from '@/components/confirmation-dialog';
 import { SubmissionArchive } from '@/components/submission-archive';
 import { EvaluationCriterionRow } from '@/components/evaluation-criterion-row';
 import { evaluationLabel } from '@/lib/evaluation-label';
@@ -1306,11 +1307,20 @@ function AdminEvaluationActions({
   mark: Mark;
   saved: () => void;
 }) {
+  const { ask, promptDialog } = useTextPromptDialog();
   const [busy, setBusy] = useState<'invalidate' | 'cheating' | null>(null);
   const [error, setError] = useState('');
   async function decide(action: 'invalidate' | 'cheating') {
     const label = action === 'cheating' ? 'Cheating (−53)' : 'Geçersiz (0)';
-    const reason = window.prompt(`${label} kararı için gerekçe yaz:`)?.trim();
+    const reason = await ask({
+      title: `${label} kararı uygulansın mı?`,
+      description: 'Bu işlem geçişi ve kazanılan XP’yi geri alır ve yönetici günlüğüne kaydedilir.',
+      label: 'Karar gerekçesi',
+      placeholder: 'Kararın nedenini yaz…',
+      minimumLength: 3,
+      confirmLabel: 'Evet, kararı uygula',
+      destructive: true,
+    });
     if (!reason) return;
     setBusy(action);
     setError('');
@@ -1339,6 +1349,7 @@ function AdminEvaluationActions({
       className="admin-evaluation-actions"
       aria-label="Yönetici proje kararları"
     >
+      {promptDialog}
       <div>
         <ShieldAlert aria-hidden="true" />
         <span>

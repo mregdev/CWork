@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, GitBranch, Network, ClipboardCheck, UsersRound, ShieldCheck, Palette, LogOut, ChevronRight, UserRound, BriefcaseBusiness, Settings, Trophy } from 'lucide-react';
+import { LayoutDashboard, GitBranch, Network, ClipboardCheck, UsersRound, ShieldCheck, BadgeCheck, Palette, LogOut, ChevronRight, UserRound, BriefcaseBusiness, Settings, Trophy } from 'lucide-react';
 import { Sidebar, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { MemberAvatar } from '@/components/member-avatar';
@@ -26,8 +26,7 @@ const links = [
   { href: '/cursus', label: 'Ana eğitim', icon: Network, group: '' },
   { href: '/evaluations', label: 'Değerlendirmeler', icon: ClipboardCheck, group: '' },
   { href: '/results', label: 'Sonuçlar', icon: Trophy, group: '' },
-  { href: '/profile', label: 'Profilim', icon: UserRound, group: 'TOPLULUK' },
-  { href: '/profiles', label: 'Öğrenciler', icon: UsersRound, group: '' },
+  { href: '/profiles', label: 'Öğrenciler', icon: UsersRound, group: 'TOPLULUK' },
 ];
 
 function useOnlineTime(userId: string | undefined) {
@@ -109,9 +108,9 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
     <Sidebar className="campus-sidebar">
       <Link className="campus-brand" href="/" onClick={navigate} aria-label="53 ana sayfa" title="53 ana sayfa"><Image className="site-mark" src="/53.png" alt="" width={269} height={152} priority /><span>LOCAL INTRA<small>Birlikte öğreniyoruz.</small></span></Link>
       <nav className="campus-nav" aria-label="Ana menü">
-        {links.filter((link) => link.href !== '/results' || resultsVisible).map(({ href, label, icon: Icon, group }) => <div key={href}>{group ? <p>{group}</p> : null}<Link href={href === '/profile' ? ownProfile : href} onClick={navigate} aria-label={label} title={label} aria-current={(href === '/profile' ? path === ownProfile : path === href) ? 'page' : undefined}><Icon /><span>{label}</span>{href === '/cursus' ? <small>02</small> : href === '/piscine' ? <small>01</small> : null}</Link></div>)}
+        {links.filter((link) => link.href !== '/results' || resultsVisible).map(({ href, label, icon: Icon, group }) => <div key={href}>{group ? <p>{group}</p> : null}<Link href={href} onClick={navigate} aria-label={label} title={label} aria-current={path === href ? 'page' : undefined}><Icon /><span>{label}</span>{href === '/cursus' ? <small>02</small> : href === '/piscine' ? <small>01</small> : null}</Link></div>)}
         {actualAdmin ? <Link href="/users" onClick={navigate} aria-label={testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'} title={testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'} aria-current={path === '/users' || path.startsWith('/users/') ? 'page' : undefined}><ShieldCheck /><span>{testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'}</span></Link> : null}
-        {(actualAdmin && !testingStudentView) || actualStaff ? <Link href="/staff" onClick={navigate} aria-label="Staff değerlendirme paneli" title="Staff değerlendirme paneli" aria-current={path === '/staff' ? 'page' : undefined}><ClipboardCheck /><span>Staff paneli</span></Link> : null}
+        {(actualAdmin && !testingStudentView) || actualStaff ? <Link href="/staff" onClick={navigate} aria-label="Staff paneli" title="Staff paneli" aria-current={path === '/staff' ? 'page' : undefined}><BadgeCheck /><span>Staff paneli</span></Link> : null}
       </nav>
       <div className="campus-local"><i /> Yalnızca yerel sunucu<small>Teslimler ve ilerleme kişiye özeldir.</small></div>
     </Sidebar>

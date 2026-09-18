@@ -8,6 +8,7 @@ import { MemberAvatar } from '@/components/member-avatar';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { requestJson } from '@/lib/client-api';
+import { useConfirmationDialog } from '@/components/confirmation-dialog';
 
 type ResultMember = {
   id: string;
@@ -94,6 +95,7 @@ function ResultList({
 }
 
 export default function ResultsPage() {
+  const { confirm, confirmationDialog } = useConfirmationDialog();
   const [data, setData] = useState<ResultsData | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -127,14 +129,13 @@ export default function ResultsPage() {
 
   async function publish() {
     if (busy || !data?.canManage || data.pending.length) return;
-    if (!window.confirm(
-      'Sonuçlar bütün öğrencilere açılacak ve geçenlerin Common Core erişimi başlatılacak. Yayınlandıktan sonra kararlar değiştirilemez. Devam edilsin mi?',
-    )) return;
-    const confirmation = window.prompt('Onaylamak için SONUÇLARI YAYINLA yaz:');
-    if (confirmation !== 'SONUÇLARI YAYINLA') {
-      setError('Sonuçlar yayınlanmadı; doğrulama metni eşleşmedi.');
-      return;
-    }
+    if (!await confirm({
+      title: 'Havuz sonuçları yayınlansın mı?',
+      description: 'Sonuçlar bütün öğrencilere açılacak ve geçenlerin Common Core erişimi başlatılacak. Yayınlandıktan sonra kararlar değiştirilemez.',
+      confirmLabel: 'Evet, sonuçları yayınla',
+      destructive: true,
+    })) return;
+    const confirmation = 'SONUÇLARI YAYINLA';
     setBusy('publish');
     setError('');
     try {
@@ -153,6 +154,7 @@ export default function ResultsPage() {
 
   return (
     <AppShell>
+      {confirmationDialog}
       <main className="piscine-results-page">
         <header className="piscine-results-heading">
           <span className="section-kicker">C PISCINE / RESULTS</span>

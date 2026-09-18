@@ -255,19 +255,6 @@ function PiscineRoadmap({
       </div>
       <PiscineTrack modules={modules} track="shell" isRevealed={isRevealed} />
 
-      <div className="piscine-registration-callout">
-        <span>
-          <small>PROJECT DISCOVERY</small>
-          <strong>Projeleri önceden incele, sırası geldiğinde kayıt ol.</strong>
-          <p>
-            Kilitli projelerin subject dosyaları okunabilir; kayıt ve teslim
-            ancak ilerleme koşulları tamamlandığında açılır.
-          </p>
-        </span>
-        <Link href="/projects">
-          Projeleri aç <ChevronRight />
-        </Link>
-      </div>
     </section>
   );
 }

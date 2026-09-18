@@ -31,6 +31,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { requestJson } from '@/lib/client-api';
+import { useConfirmationDialog } from '@/components/confirmation-dialog';
 import {
   cursusProjectId,
   mainMilestones,
@@ -126,6 +127,7 @@ function AdminViewSwitch({
 
 export default function UsersPage() {
   const router = useRouter();
+  const { confirm, confirmationDialog } = useConfirmationDialog();
   const [users, setUsers] = useState<UserItem[]>([]);
   const [evaluationSessions, setEvaluationSessions] = useState<
     EvaluationSessionItem[]
@@ -200,7 +202,10 @@ export default function UsersPage() {
   }, [loadAdminData]);
 
   async function reopenEvaluation(session: EvaluationSessionItem) {
-    if (reopening || !window.confirm(`${session.displayName} · ${session.title} değerlendirmesi yeniden üstlenilebilir olsun mu?`)) return;
+    if (reopening || !await confirm({
+      title: 'Değerlendirme yeniden açılsın mı?',
+      description: `${session.displayName} · ${session.title} değerlendirmesi yeniden üstlenilebilir olacak.`,
+    })) return;
     setReopening(session.id);
     setError('');
     try {
@@ -222,16 +227,12 @@ export default function UsersPage() {
       return;
     }
     const count = piscine?.poolStudentCount ?? 0;
-    if (!window.confirm(
-      `Havuz ${durationDays} gün için başlatılacak. ${count} havuz öğrencisinin mevcut projeleri, teslimleri, notları ve değerlendirmeleri korunacak. Yalnızca yeni havuz süresi başlatılacak. Devam edilsin mi?`,
-    )) return;
-    const confirmation = window.prompt(
-      'Bu işlem geri alınamaz. Onaylamak için HAVUZU BAŞLAT yaz:',
-    );
-    if (confirmation !== 'HAVUZU BAŞLAT') {
-      setError('Havuz başlatılmadı; doğrulama metni eşleşmedi.');
-      return;
-    }
+    if (!await confirm({
+      title: 'Havuz başlatılsın mı?',
+      description: `Havuz ${durationDays} gün için başlatılacak. ${count} havuz öğrencisinin mevcut projeleri, teslimleri, notları ve değerlendirmeleri korunacak.`,
+      confirmLabel: 'Evet, başlat',
+    })) return;
+    const confirmation = 'HAVUZU BAŞLAT';
     setPoolOperation('start');
     setError('');
     setMessage('');
@@ -257,9 +258,12 @@ export default function UsersPage() {
 
   async function stopPiscine() {
     if (poolOperation || !piscine?.active) return;
-    if (!window.confirm(
-      'Havuz durdurulsun mu? Öğrencilerin kayıtları silinmeyecek; kalan süreleri sonsuz görünecek.',
-    )) return;
+    if (!await confirm({
+      title: 'Havuz durdurulsun mu?',
+      description: 'Öğrencilerin kayıtları silinmeyecek; kalan süreleri sonsuz görünecek.',
+      confirmLabel: 'Evet, durdur',
+      destructive: true,
+    })) return;
     setPoolOperation('stop');
     setError('');
     setMessage('');
@@ -286,7 +290,10 @@ export default function UsersPage() {
       return;
     }
     const signed = deltaDays > 0 ? `+${deltaDays}` : String(deltaDays);
-    if (!window.confirm(`${user.displayName} için havuz süresi ${signed} gün değiştirilsin mi?`))
+    if (!await confirm({
+      title: 'Öğrencinin süresi değiştirilsin mi?',
+      description: `${user.displayName} için havuz süresi ${signed} gün değiştirilecek.`,
+    }))
       return;
     setPoolOperation(`days:${user.id}`);
     setError('');
@@ -320,9 +327,10 @@ export default function UsersPage() {
       return;
     }
     const signed = deltaDays > 0 ? `+${deltaDays}` : String(deltaDays);
-    if (!window.confirm(
-      `${piscine.poolStudentCount} havuz öğrencisinin süresi ${signed} gün değiştirilecek. Common Core öğrencileri etkilenmeyecek. Devam edilsin mi?`,
-    )) return;
+    if (!await confirm({
+      title: 'Tüm havuzun süresi değiştirilsin mi?',
+      description: `${piscine.poolStudentCount} havuz öğrencisinin süresi ${signed} gün değiştirilecek. Common Core öğrencileri etkilenmeyecek.`,
+    })) return;
     setPoolOperation('all-days');
     setError('');
     setMessage('');
@@ -358,7 +366,10 @@ export default function UsersPage() {
     }
     const signed = delta > 0 ? `+${delta}` : String(delta);
     const target = user ? `${user.displayName} (@${user.username})` : `${piscine?.poolStudentCount ?? 0} güncel havuz öğrencisi`;
-    if (!window.confirm(`${target} için Ev.P ${signed} değiştirilsin mi? Bakiye -5 ile 100 arasında kalır.`)) return;
+    if (!await confirm({
+      title: 'Ev.P değişikliği uygulansın mı?',
+      description: `${target} için Ev.P ${signed} değiştirilecek. Bakiye -5 ile 100 arasında tutulacak.`,
+    })) return;
     const operation = user ? `points:${user.id}` : 'all-points';
     setPoolOperation(operation);
     setError('');
@@ -402,11 +413,12 @@ export default function UsersPage() {
     const explanation = projects
       ? 'Tüm havuz öğrencilerinin proje kayıtları, ilerlemeleri, teslimleri, notları ve bunlara bağlı değerlendirmeleri kalıcı olarak silinecek.'
       : 'Tüm havuz öğrencilerinin değerlendirme çağrıları, akran formları ve değerlendirme logları silinecek. Otomatik proje teslimleri korunacak.';
-    if (!window.confirm(`${explanation} Common Core verileri etkilenmeyecek. Devam edilsin mi?`)) return;
-    if (window.prompt(`Bu işlem geri alınamaz. Onaylamak için ${confirmation} yaz:`) !== confirmation) {
-      setError('Silme işlemi yapılmadı; doğrulama metni eşleşmedi.');
-      return;
-    }
+    if (!await confirm({
+      title: projects ? 'Tüm havuz projeleri silinsin mi?' : 'Tüm havuz değerlendirmeleri silinsin mi?',
+      description: `${explanation} Common Core verileri etkilenmeyecek. Bu işlem geri alınamaz.`,
+      confirmLabel: 'Evet, kalıcı olarak sil',
+      destructive: true,
+    })) return;
     setPoolOperation(`reset-${kind}`);
     setError('');
     setMessage('');
@@ -472,12 +484,12 @@ export default function UsersPage() {
 
   async function cancelEnrollment(user: UserItem, enrollment: EnrollmentItem) {
     const key = `${user.id}:${enrollment.scope}:${enrollment.itemId}`;
-    if (
-      cancellingEnrollment ||
-      !window.confirm(
-        `${user.displayName} kullanıcısının ${enrollment.title} kaydı iptal edilsin mi? Bu işlem retry veya not oluşturmaz.`,
-      )
-    )
+    if (cancellingEnrollment || !await confirm({
+      title: 'Proje kaydı iptal edilsin mi?',
+      description: `${user.displayName} kullanıcısının ${enrollment.title} kaydı iptal edilecek. Bu işlem retry veya not oluşturmaz.`,
+      confirmLabel: 'Evet, iptal et',
+      destructive: true,
+    }))
       return;
     setCancellingEnrollment(key);
     setError('');
@@ -573,6 +585,7 @@ export default function UsersPage() {
   if (!loading && viewMode === 'student') {
     return (
       <AppShell>
+        {confirmationDialog}
         <div className="users-shell admin-student-view-shell">
           <div className="users-content">
             <div className="users-heading">
@@ -606,6 +619,7 @@ export default function UsersPage() {
 
   return (
     <AppShell>
+      {confirmationDialog}
       <div className="users-shell">
         <div className="users-content">
           <div className="users-heading">

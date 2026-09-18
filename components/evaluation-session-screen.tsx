@@ -11,6 +11,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { ReviewForm } from '@/components/profile-screens';
 import { SubmissionArchive } from '@/components/submission-archive';
 import { requestJson } from '@/lib/client-api';
+import { useConfirmationDialog } from '@/components/confirmation-dialog';
 import type { PeerReview } from '@/lib/profile-types';
 
 export type SessionData = {
@@ -53,6 +54,7 @@ export function EvaluationSessionScreen({
   onUpdated?: () => void;
   onSummary?: (summary: EvaluationSessionSummary | null) => void;
 }) {
+  const { confirm, confirmationDialog } = useConfirmationDialog();
   const [data, setData] = useState<SessionData | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -115,7 +117,12 @@ export function EvaluationSessionScreen({
 
   async function cancelEvaluation() {
     if (!data || busy || data.review.status !== 'pending') return;
-    if (!window.confirm('Bu değerlendirmeyi bırakmak istediğine emin misin? Puan yaptırımı uygulanmayacak; proje sahibi çağrıyı yeniden açacak.')) return;
+    if (!await confirm({
+      title: 'Değerlendirme bırakılsın mı?',
+      description: 'Puan yaptırımı uygulanmayacak. Proje sahibinin değerlendirme çağrısını yeniden açması gerekecek.',
+      confirmLabel: 'Evet, bırak',
+      destructive: true,
+    })) return;
     setBusy(true);
     setError('');
     try {
@@ -245,8 +252,9 @@ export function EvaluationSessionScreen({
           </article>
         </div>
       </section>;
-  if (embedded) return content;
+  if (embedded) return <>{confirmationDialog}{content}</>;
   return <AppShell>
+    {confirmationDialog}
     <main className="evaluation-session-page">
       <Link className="profile-back" href="/evaluations"><ArrowLeft /> Değerlendirmelere dön</Link>
       {content}
