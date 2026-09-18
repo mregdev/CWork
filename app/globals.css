@@ -159,8 +159,8 @@
 .scroll-hint { margin-top: 10px; color: var(--muted-foreground); font-size: .72rem; }
 
 .direction-badge { border-color: var(--primary); border-radius: 1px; color: var(--primary); }
-.piscine-scroll { overflow-x: auto; padding: 20px 4px 26px; scrollbar-color: var(--border) var(--panel-deep); }
-.piscine-track { display: flex; flex-direction: row-reverse; align-items: center; justify-content: flex-start; min-width: 1260px; }
+.piscine-scroll { overflow-x: visible; padding: 20px 4px 26px; }
+.piscine-track { display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; justify-content: flex-start; min-width: 0; }
 .piscine-node { display: grid; flex: 0 0 124px; width: 124px; height: 124px; padding: 17px; border: 2px solid currentColor; border-radius: 50%; background: var(--border); color: inherit; white-space: normal; }
 .piscine-node[aria-pressed='true'] { background: var(--card); box-shadow: 0 0 0 5px rgba(0, 186, 188, .12); }
 .piscine-node-top { display: flex; align-items: center; justify-content: space-between; width: 100%; }

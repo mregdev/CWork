@@ -145,6 +145,7 @@ export default function UsersPage() {
   const [switchingView, setSwitchingView] = useState(false);
   const [unlocking, setUnlocking] = useState<string | null>(null);
   const [assigningBadge, setAssigningBadge] = useState<string | null>(null);
+  const [deletingUser, setDeletingUser] = useState<string | null>(null);
   const [cancellingEnrollment, setCancellingEnrollment] = useState<
     string | null
   >(null);
@@ -577,6 +578,28 @@ export default function UsersPage() {
     }
   }
 
+  async function deleteStudent(user: UserItem) {
+    if (deletingUser || user.role !== 'member' || user.profileStaff || user.profileAdmin) return;
+    if (!await confirm({
+      title: 'Öğrenci hesabı tamamen silinsin mi?',
+      description: `${user.displayName} (@${user.username}) hesabı; profil, projeler, notlar, değerlendirmeler, oturumlar ve teslim arşivleriyle birlikte kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
+      confirmLabel: 'Evet, hesabı sil',
+      destructive: true,
+    })) return;
+    setDeletingUser(user.id);
+    setError('');
+    setMessage('');
+    try {
+      await requestJson(`/api/users/${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+      await loadAdminData();
+      setMessage(`${user.displayName} hesabı tamamen silindi.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Öğrenci hesabı silinemedi.');
+    } finally {
+      setDeletingUser(null);
+    }
+  }
+
   const managedEnrollmentCount = users.reduce(
     (total, user) => total + user.enrollments.length,
     0,
@@ -957,6 +980,17 @@ export default function UsersPage() {
                           {poolOperation === `points:${user.id}` ? <Spinner /> : <Coins />} Uygula
                         </Button>
                       </div>
+                      {user.role === 'member' && !user.profileStaff && !user.profileAdmin ? (
+                        <Button
+                          className="delete-user-action"
+                          disabled={deletingUser !== null || poolOperation !== null}
+                          onClick={() => deleteStudent(user)}
+                          variant="outline"
+                        >
+                          {deletingUser === user.id ? <Spinner /> : <Trash2 />}
+                          Hesabı tamamen sil
+                        </Button>
+                      ) : null}
                     </div>
                   </article>
                 ))

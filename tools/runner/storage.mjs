@@ -95,3 +95,22 @@ export async function deletePiscineUserArchives(userIds) {
     }
   }
 }
+
+/** Permanently remove every runner-side archive owned by selected users. */
+export async function deleteUserArchives(userIds) {
+  if (!Array.isArray(userIds) || userIds.length > 100)
+    throw new Error('Geçersiz kullanıcı arşivi temizleme listesi.');
+  for (const userId of userIds) {
+    identity(userId, 'piscine', 'c00');
+    let userFolder;
+    try { userFolder = await directory([userId], false); }
+    catch (error) {
+      if (error?.code === 'ENOENT') continue;
+      throw error;
+    }
+    const stat = await lstat(userFolder);
+    if (stat.isSymbolicLink() || !stat.isDirectory())
+      throw new Error('Kullanıcı arşiv klasörü doğrulanamadı.');
+    await rm(userFolder, { recursive: true, force: false });
+  }
+}

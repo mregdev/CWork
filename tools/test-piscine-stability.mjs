@@ -42,7 +42,10 @@ function fixture() {
     'lib/project-reviews': { projectInfo: () => ({title:'C00'}), projectRubric: () => ({version:'test',criteria:[]}) },
     'lib/evaluation-feedback': { isRunnerResult: () => true, applyFeedbackLevel: result => result },
     'lib/server/combined-grades': { decisionStatements: async () => [] },
-    'lib/server/evaluation-archive': { discardPiscineArchives: async () => true },
+    'lib/server/evaluation-archive': {
+      discardPiscineArchives: async () => true,
+      discardUserArchives: async () => true,
+    },
     'lib/curriculum-data': (() => {
       const piscineModules=[...Array.from({length:10},(_,index)=>({id:`c0${index}`,track:'c',status:index?'locked':'active',exercises:[]})),
         {id:'shell00',track:'shell',status:'active',exercises:[]},{id:'shell01',track:'shell',status:'locked',exercises:[]}];
@@ -467,5 +470,43 @@ test('pool result publication is atomic and decisions cannot race a published re
   assert.equal(f.sql.prepare("SELECT decision FROM piscine_results WHERE user_id='other'").get().decision,'failed');
   assert.equal((await publish()).status,409);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM admin_activity WHERE action='results_published'").get().n,1);
+  f.sql.close();
+});
+
+test('only the owner can permanently delete an ordinary student account', async () => {
+  const f=fixture();
+  f.sql.prepare(`INSERT INTO sessions(id_hash,user_id,created_at,last_seen_at,expires_at)
+    VALUES ('student-session','student',?,?,?)`).run(f.now,f.now,f.now);
+  f.sql.prepare(`INSERT INTO progress(user_id,scope,item_id,status,completed,updated_at)
+    VALUES ('student','piscine','c00','active',0,?)`).run(f.now);
+  f.sql.prepare(`INSERT INTO evaluations(id,user_id,scope,item_id,outcome,score,summary,reviewer,created_at)
+    VALUES ('reviewed-eval','other','piscine','c00','passed',100,'ok','CWork Tester',?)`).run(f.now);
+  f.sql.prepare(`INSERT INTO evaluation_requests(id,evaluation_id,owner_id,reviewer_id,status,created_at,claimed_at,completed_at)
+    VALUES ('reviewed-request','reviewed-eval','other','student','completed',?,?,?)`).run(f.now,f.now,f.now);
+  f.sql.prepare(`INSERT INTO peer_reviews(id,evaluation_id,reviewer_id,status,rubric_json,score,created_at,completed_at)
+    VALUES ('reviewed-peer','reviewed-eval','student','completed','{}',100,?,?)`).run(f.now,f.now);
+  f.sql.prepare(`INSERT INTO evaluation_decisions(evaluation_id,peer_review_id,peer_score,score,outcome,policy_version,reason,created_at)
+    VALUES ('reviewed-eval','reviewed-peer',100,100,'passed','test','ok',?)`).run(f.now);
+  const api=f.load('app/api/users/[id]/route');
+  const remove=(id) => api.DELETE(new Request(`http://localhost/api/users/${id}`, {method:'DELETE'}), {
+    params: Promise.resolve({id}),
+  });
+
+  assert.equal((await remove('student')).status,403);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM users WHERE id='student'").get().n,1);
+
+  f.actor({id:'admin',role:'owner'});
+  assert.equal((await remove('admin')).status,400);
+  assert.equal((await remove('student')).status,200);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM users WHERE id='student'").get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id='student'").get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM progress WHERE user_id='student'").get().n,0);
+  const preservedDecision=f.sql.prepare("SELECT score,peer_review_id FROM evaluation_decisions WHERE evaluation_id='reviewed-eval'").get();
+  assert.equal(preservedDecision.score,100);
+  assert.equal(preservedDecision.peer_review_id,null);
+  const preservedRequest=f.sql.prepare("SELECT status,reviewer_id FROM evaluation_requests WHERE id='reviewed-request'").get();
+  assert.equal(preservedRequest.status,'completed');
+  assert.equal(preservedRequest.reviewer_id,null);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM admin_activity WHERE action='student_deleted'").get().n,1);
   f.sql.close();
 });

@@ -36,6 +36,7 @@ next-env.d.ts
 /.wrangler/
 /outputs/
 /output/
+/tmp/
 /work/
 /.runner-tmp/
 /.site-control/

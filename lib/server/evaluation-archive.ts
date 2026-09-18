@@ -1,5 +1,6 @@
 const ARCHIVE_DELETE_URL = 'http://127.0.0.1:43142/storage/delete';
 const PISCINE_ARCHIVES_DELETE_URL = 'http://127.0.0.1:43142/storage/delete-piscine-users';
+const USER_ARCHIVES_DELETE_URL = 'http://127.0.0.1:43142/storage/delete-users';
 
 /** Remove the runner-side archive when the matching database write fails.
  * Cleanup is best-effort and must never hide the original submission error. */
@@ -46,6 +47,25 @@ export async function discardPiscineArchives(userIds: string[]): Promise<boolean
     return true;
   } catch (error) {
     console.error('Piscine archive cleanup failed:', error);
+    return false;
+  }
+}
+
+export async function discardUserArchives(userId: string): Promise<boolean> {
+  try {
+    const response = await fetch(USER_ARCHIVES_DELETE_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-cwork-runner': 'local-site-v1',
+      },
+      body: JSON.stringify({ userIds: [userId] }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`Runner returned ${response.status}.`);
+    return true;
+  } catch (error) {
+    console.error('User archive cleanup failed:', error);
     return false;
   }
 }

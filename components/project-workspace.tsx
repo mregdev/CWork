@@ -503,7 +503,7 @@ export function ProjectWorkspace({
                   ? 'Değerlendirme bekleniyor'
                   : <>
                       Geçme notu {passScore}
-                      {minimumExercises !== null ? (
+                      {enrollment && minimumExercises !== null ? (
                         <>
                           {' · '}En az {minimumExercises}/{project.total} egzersiz
                           <span className="project-pass-hint" title="Bu, otomatik test eşiğidir. Nihai sonuçta akran değerlendirmesi ve zorunlu kurallar da geçerlidir.">

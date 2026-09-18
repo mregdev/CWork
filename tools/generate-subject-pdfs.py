@@ -129,14 +129,26 @@ def exercise(c,code,page,page_no):
     cut=b.rfind(',',0,len(b)//2+8); c.drawString(x+148,yy+4,b[:cut+1]); c.drawString(x+148,yy-7,b[cut+1:].strip())
    else: c.drawString(x+148,yy,b)
   body=195
+ body_rows=[]
  for top,text,w in ls:
   low=text.lower()
   # Old editions had unsourced generated quips near the bottom of exercise pages.
   # Keep the requirement body only; verified quotations live on page 2 via EASTER.
   if top<body or top>650 or 'teslim klas' in low or low.startswith('teslim:') or 'push yapman' in low or 'kişisel havuz arşivi' in low: continue
   if code=='shell00' and page_no==7 and 'bu görev git okuma' in low: continue
+  body_rows.append((top,text,w))
+ # Paint complete code blocks before any glyphs. Painting one strip per line
+ # used to cover the ascenders of the preceding line on dense prototypes.
+ mono_tops=[(top,float(w['size'])) for top,_,w in body_rows if w.get('mono_ratio',0)>=.7]
+ groups=[]
+ for top,size in mono_tops:
+  if not groups or top-groups[-1][-1][0]>20: groups.append([])
+  groups[-1].append((top,size))
+ for group in groups:
+  first_top=group[0][0]; last_top,last_size=group[-1]
+  c.setFillColor(BOX); c.rect(70,H-last_top-last_size-7,455,(last_top+last_size+12)-first_top,fill=1,stroke=0)
+ for top,text,w in body_rows:
   f=font(w); size=float(w['size']); x=float(w['x0'])
-  if w.get('mono_ratio',0)>=.7: c.setFillColor(BOX); c.rect(70,H-top-size-7,455,size+12,fill=1,stroke=0)
   c.setFillColor(INK); c.setFont(f,size); c.drawString(x,H-top-size,text)
  if code=='shell00' and page_no==7: c.setFillColor(MUTED); c.setFont('Georgia53',9.4); c.drawString(76,560,'• Bu görev Git okuma pratiğidir; çözümünü public shell00 deponun ex04 dizinine ekle.')
  c.showPage()
