@@ -49,8 +49,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       const entries = Object.entries(answers);
       if (entries.length !== rubric.criteria.length || entries.some(([key, value]) =>
         typeof value !== 'boolean' || !rubric.criteria.some((criterion) => criterion.id === key))) throw new ProfileError('Kontrol listesiyle yanıtlar eşleşmiyor.', 400);
-      const score = rubric.criteria.length
-        ? rubric.criteria.reduce((sum, criterion) => sum + ((answers as Record<string, boolean>)[criterion.id] ? criterion.points : 0), 0) : null;
+      const rubricTotal = rubric.criteria.reduce((sum, criterion) => sum + criterion.points, 0);
+      const earned = rubric.criteria.reduce(
+        (sum, criterion) => sum + ((answers as Record<string, boolean>)[criterion.id] ? criterion.points : 0),
+        0,
+      );
+      // Normalize legacy forms (notably old C08/C09 forms that totalled 125)
+      // so every persisted peer score remains inside the database's 0–100 range.
+      const score = rubric.criteria.length && rubricTotal > 0
+        ? Math.round(earned / rubricTotal * 100)
+        : null;
       const update = getDb().prepare(`UPDATE peer_reviews SET status = 'completed', answers_json = ?, score = ?,
         reviewer_comment = ?, completed_at = ? WHERE id = ? AND reviewer_id = ? AND status = 'pending'
           AND (? != 'piscine' OR EXISTS (SELECT 1 FROM evaluation_requests q

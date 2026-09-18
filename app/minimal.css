@@ -1879,6 +1879,11 @@ body {
   background: var(--success-solid);
   color: #fff;
 }
+.project-score-card.passed.bonus .project-result-summary {
+  background: linear-gradient(135deg, #7b641f, #b58a25);
+  box-shadow: inset 0 0 0 1px #ffe39855;
+}
+.project-bonus-star { fill: currentColor; }
 .project-score-card.waiting {
   border-color: var(--border);
   background: var(--card);
@@ -1939,6 +1944,9 @@ body {
   font-size: 11px;
   line-height: 1.5;
 }
+.project-required-hint { display: block; margin-top: 6px; color: color-mix(in srgb, currentColor 86%, transparent); font-weight: 700; }
+.project-bonus-hint { display: flex; align-items: center; gap: 5px; margin-top: 7px; color: #c49427; font-weight: 700; }
+.project-bonus-hint svg { width: 13px; height: 13px; fill: currentColor; }
 .project-score-card.revision .project-result-summary {
   margin: 0 0 14px;
   padding: 18px;
@@ -1997,11 +2005,15 @@ body {
 .project-evaluation-metrics dd { color: var(--primary); font: 700 12px var(--font-geist-mono), monospace; }
 .project-evaluation-metrics .final-result dd { font-size: 14px; font-weight: 900; }
 .project-evaluation-metrics .final-result.passed dd { color: var(--passed); }
+.project-evaluation-metrics .final-result.bonus dd { display: flex; align-items: center; gap: 4px; color: #c49427; }
+.project-evaluation-metrics .final-result.bonus dd svg { width: 14px; fill: currentColor; }
 .project-evaluation-metrics .final-result.revision dd { color: #e3a12d; }
 .project-score-card.passed .project-evaluation-metrics > div { background: var(--panel-deep); color: var(--foreground); }
 .project-score-card.passed .project-evaluation-metrics dt { color: var(--muted-foreground); }
 .project-completed-status { display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--passed); background: color-mix(in srgb, var(--passed) 8%, var(--card)); color: var(--passed); font-size: 13px; font-weight: 650; }
 .project-completed-status svg { width: 17px; }
+.project-completed-status.bonus { border-left-color: #c49427; background: color-mix(in srgb, #c49427 9%, var(--card)); color: #c49427; }
+.project-completed-status.bonus svg { fill: currentColor; }
 .project-enroll-action {
   width: 100%;
   min-height: 40px;
@@ -4267,29 +4279,9 @@ body {
   line-height: 1;
   text-align: center;
 }
-.profile42-mark-list b.multi-bonus i {
-  position: relative;
-  width: 40px;
-  height: 34px;
-  font-size: 18px;
-}
-.profile42-mark-list b.multi-bonus i span {
-  position: absolute;
-  width: 18px;
-  line-height: 18px;
-}
-.profile42-mark-list b.multi-bonus i span:first-child {
-  top: 0;
-  left: 11px;
-}
-.profile42-mark-list b.multi-bonus i span:nth-child(2) {
-  bottom: 0;
-  left: 2px;
-}
-.profile42-mark-list b.multi-bonus i span:last-child {
-  right: 2px;
-  bottom: 0;
-}
+.profile42-mark-list b.bonus,
+.profile42-mark-list b.bonus i { color: #c49427; }
+.profile42-mark-list b.bonus i svg { width: 34px; height: 34px; stroke-width: 1.8; }
 .profile42-mark-list b.revision {
   color: #d64d59;
 }
@@ -4530,6 +4522,8 @@ body {
 .evaluation-project-summary { min-width: 0; }
 .evaluation-result-tile { min-height: 190px; display: flex; flex-direction: column; justify-content: center; padding: 22px; color: #fff; background: #525b65; }
 .evaluation-result-tile.passed { background: #3d984d; }
+.evaluation-result-tile.passed.bonus { background: linear-gradient(135deg, #7b641f, #b58a25); }
+.evaluation-result-tile.bonus > span svg { fill: currentColor; }
 .evaluation-result-tile.revision { background: #bd3f4d; }
 .evaluation-result-tile.waiting { background: #876f2c; }
 .evaluation-result-tile > span { display: flex; align-items: center; gap: 8px; font: 700 12px var(--font-geist-mono), monospace; letter-spacing: .04em; }

@@ -4,7 +4,6 @@ import { calculateExperience } from '@/lib/experience';
 import { effectiveProjectGrades } from '@/lib/server/effective-grades';
 import { readPiscineCycleState } from '@/lib/server/piscine-clock';
 import { jsonError, readJson } from '@/lib/server/responses';
-import { adminActivity } from '@/lib/server/admin-activity';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,10 +100,17 @@ export async function PATCH(request: Request) {
       AND m.joined_at>=c.started_at`)
     .bind(userId).first();
   if (!member) return jsonError('Öğrenci bu havuz turunun katılımcısı değil.', 404);
-  await getDb().prepare(`INSERT INTO piscine_results (user_id,decision,decided_at,decided_by)
-    VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
-      decision=excluded.decision,decided_at=excluded.decided_at,decided_by=excluded.decided_by`)
+  const saved = await getDb().prepare(`INSERT INTO piscine_results (user_id,decision,decided_at,decided_by)
+    SELECT ?,?,?,? WHERE EXISTS (
+      SELECT 1 FROM piscine_clock WHERE id=1 AND results_published_at IS NULL
+    ) ON CONFLICT(user_id) DO UPDATE SET
+      decision=excluded.decision,decided_at=excluded.decided_at,decided_by=excluded.decided_by
+    WHERE EXISTS (
+      SELECT 1 FROM piscine_clock WHERE id=1 AND results_published_at IS NULL
+    )`)
     .bind(userId, decision, new Date().toISOString(), manager.id).run();
+  if (!saved.meta.changes)
+    return jsonError('Sonuçlar başka bir işlemde yayımlandı; karar artık değiştirilemez.', 409);
   return Response.json({ ok: true });
 }
 
@@ -127,28 +133,50 @@ export async function POST(request: Request) {
     WHERE c.started_at IS NOT NULL AND m.joined_at>=c.started_at AND r.user_id IS NULL`).first<{ count: number }>();
   if (Number(undecided?.count ?? 0) > 0)
     return jsonError('Yayınlamadan önce bütün öğrenciler için geçti veya kaldı kararı ver.', 409);
-  const passed = await getDb().prepare(`SELECT r.user_id AS userId FROM piscine_results r
+  const now = new Date().toISOString();
+  const db = getDb();
+  const published = db.prepare(`UPDATE piscine_clock SET
+    results_published_at=?,results_published_by=?,updated_at=?,updated_by=?
+    WHERE id=1 AND active=1 AND results_published_at IS NULL
+      AND julianday('now') >= COALESCE((
+        SELECT MAX(julianday(c.ends_at) + COALESCE(a.extra_days,0))
+        FROM piscine_cycle_members m
+        JOIN piscine_clock c ON c.id=1
+        LEFT JOIN piscine_time_adjustments a ON a.user_id=m.user_id
+        WHERE c.started_at IS NOT NULL AND m.joined_at>=c.started_at
+      ),julianday(ends_at))
+      AND NOT EXISTS (
+        SELECT 1 FROM piscine_cycle_members m
+        LEFT JOIN piscine_results r ON r.user_id=m.user_id AND r.decided_at>=m.joined_at
+        WHERE piscine_clock.started_at IS NOT NULL
+          AND m.joined_at>=piscine_clock.started_at AND r.user_id IS NULL
+      )`).bind(now, manager.id, now, manager.id);
+  const currentPassed = `SELECT r.user_id FROM piscine_results r
     JOIN piscine_cycle_members m ON m.user_id=r.user_id
     JOIN piscine_clock c ON c.id=1
-    WHERE r.decision='passed' AND c.started_at IS NOT NULL
-      AND m.joined_at>=c.started_at AND r.decided_at>=m.joined_at`).all<{ userId: string }>();
-  const now = new Date().toISOString();
-  const statements = passed.results.flatMap(({ userId }) => [
-    getDb().prepare(`INSERT INTO progress(user_id,scope,item_id,status,completed,current_exercise,updated_at)
-      VALUES (?,'cursus','m0','active',0,NULL,?)
+    WHERE r.decision='passed' AND c.results_published_at=?
+      AND c.started_at IS NOT NULL AND m.joined_at>=c.started_at
+      AND r.decided_at>=m.joined_at`;
+  const statements: D1PreparedStatement[] = [
+    published,
+    db.prepare(`INSERT INTO admin_activity(id,admin_id,action,target_id,detail,created_at)
+      SELECT ?,?,'results_published',NULL,'Havuz sonuçları yayımlandı.',?
+      WHERE changes()=1`).bind(crypto.randomUUID(), manager.id, now),
+    db.prepare(`INSERT INTO progress(user_id,scope,item_id,status,completed,current_exercise,updated_at)
+      SELECT user_id,'cursus','m0','active',0,NULL,? FROM (${currentPassed}) WHERE true
       ON CONFLICT(user_id,scope,item_id) DO UPDATE SET
         status=CASE WHEN status='passed' THEN status ELSE 'active' END,
-        updated_at=excluded.updated_at`).bind(userId, now),
-    getDb().prepare(`INSERT INTO progress(user_id,scope,item_id,status,completed,current_exercise,updated_at)
-      VALUES (?,'cursus','libft','active',0,NULL,?)
+        updated_at=excluded.updated_at`).bind(now, now),
+    db.prepare(`INSERT INTO progress(user_id,scope,item_id,status,completed,current_exercise,updated_at)
+      SELECT user_id,'cursus','libft','active',0,NULL,? FROM (${currentPassed}) WHERE true
       ON CONFLICT(user_id,scope,item_id) DO UPDATE SET
         status=CASE WHEN status='passed' THEN status ELSE 'active' END,
-        updated_at=excluded.updated_at`).bind(userId, now),
-  ]);
-  statements.push(getDb().prepare(`UPDATE piscine_clock SET
-    results_published_at=?,results_published_by=?,updated_at=?,updated_by=? WHERE id=1`)
-    .bind(now, manager.id, now, manager.id));
-  statements.push(adminActivity(manager.id, 'results_published', null, `Havuz sonuçları yayımlandı. ${passed.results.length} öğrenci Common Core'a geçti.`));
-  await getDb().batch(statements);
-  return Response.json({ ok: true, publishedAt: now, passedUsers: passed.results.length });
+        updated_at=excluded.updated_at`).bind(now, now),
+  ];
+  const [result] = await db.batch(statements);
+  if (!result.meta.changes)
+    return jsonError('Havuz süresi, kararlar veya yayın durumu başka bir işlemde değişti. Sayfayı yenile.', 409);
+  const passed = await db.prepare(`SELECT COUNT(*) AS count FROM (${currentPassed})`)
+    .bind(now).first<{ count: number }>();
+  return Response.json({ ok: true, publishedAt: now, passedUsers: Number(passed?.count ?? 0) });
 }

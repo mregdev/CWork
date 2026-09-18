@@ -1,4 +1,4 @@
-import { mkdir, lstat, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, lstat, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 
 // Never accept a client-supplied filesystem path. Each path segment is validated.
@@ -60,4 +60,38 @@ export async function readArchive(userId, scope, projectId, attemptId) {
   const stat = await lstat(file);
   if (stat.isSymbolicLink() || stat.size > 1500000) throw new Error('Arşiv dosyası doğrulanamadı.');
   return JSON.parse(await readFile(file, 'utf8'));
+}
+
+/** Compensating cleanup for an archive whose matching database transaction
+ * could not be committed. Identity and every path component are validated
+ * before removing only that immutable attempt directory. */
+export async function deleteArchive(userId, scope, projectId, attemptId) {
+  const parts = identity(userId, scope, projectId, attemptId);
+  const folder = await directory([...parts, 'submissions', attemptId], false);
+  await rm(folder, { recursive: true, force: false });
+}
+
+/** Remove every Piscine project/archive for users included in a destructive
+ * pool reset. The user directory itself and Cursus data are preserved. */
+export async function deletePiscineUserArchives(userIds) {
+  if (!Array.isArray(userIds) || userIds.length > 1000)
+    throw new Error('Geçersiz arşiv temizleme listesi.');
+  for (const userId of userIds) {
+    identity(userId, 'piscine', 'c00');
+    let userFolder;
+    try { userFolder = await directory([userId], false); }
+    catch (error) {
+      if (error?.code === 'ENOENT') continue;
+      throw error;
+    }
+    const piscineFolder = join(userFolder, 'piscine');
+    try {
+      const stat = await lstat(piscineFolder);
+      if (stat.isSymbolicLink() || !stat.isDirectory())
+        throw new Error('Havuz arşiv klasörü doğrulanamadı.');
+      await rm(piscineFolder, { recursive: true, force: false });
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
+  }
 }

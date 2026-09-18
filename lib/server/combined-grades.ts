@@ -14,13 +14,23 @@ export async function gradeDecisions(userId: string) {
 // scored v2/v3 review closes the decision; later requests cannot change it.
 export async function decisionStatements(evaluationId: string, reviewId: string, peerScore: number, requireFeedback = false) {
   const db = getDb();
-  const evaluation = await db.prepare('SELECT user_id, item_id, outcome, details_json FROM evaluations WHERE id=?')
-    .bind(evaluationId).first<{ user_id: string; item_id: string; outcome: string; details_json: string | null }>();
+  const evaluation = await db.prepare(`SELECT e.user_id,e.item_id,e.outcome,e.details_json,
+    r.answers_json FROM evaluations e
+    LEFT JOIN peer_reviews r ON r.id=? AND r.evaluation_id=e.id
+    WHERE e.id=?`)
+    .bind(reviewId, evaluationId).first<{ user_id: string; item_id: string; outcome: string;
+      details_json: string | null; answers_json: string | null }>();
   if (!evaluation) return [];
   let result: unknown;
   try { result = JSON.parse(evaluation.details_json ?? 'null'); } catch { return []; }
   if (!isRunnerResult(result, evaluation.item_id)) return [];
-  const decision = assessCombined(result, peerScore);
+  let answers: Record<string, unknown> = {};
+  try { answers = JSON.parse(evaluation.answers_json ?? '{}') as Record<string, unknown>; }
+  catch { /* A malformed legacy answer must fail closed for method confirmation. */ }
+  const pendingMethodsConfirmed = result.results
+    .filter((exercise) => exercise.stage === 'review')
+    .every((exercise) => answers[exercise.id] === true);
+  const decision = assessCombined(result, peerScore, pendingMethodsConfirmed);
   const now = new Date().toISOString();
   const feedbackGuard = requireFeedback ? ' AND feedback_at IS NOT NULL' : '';
   const statements = [db.prepare(`INSERT INTO evaluation_decisions(evaluation_id, peer_review_id, peer_score, score, outcome, policy_version, reason, created_at)

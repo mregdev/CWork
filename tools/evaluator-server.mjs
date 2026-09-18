@@ -4,7 +4,7 @@ import { join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { runSandbox, probeSandbox, windowsPathToWsl } from './runner/sandbox.mjs';
 import { shellTests, evaluateShellExercise } from './runner/shell-tests.mjs';
-import { archiveSubmission, readArchive, identity } from './runner/storage.mjs';
+import { archiveSubmission, deleteArchive, deletePiscineUserArchives, readArchive, identity } from './runner/storage.mjs';
 import { checkGeneration } from './runner/learning-checks.mjs';
 import { c00Case } from './runner/c00-cases.mjs';
 import { cTests, evaluateCExercise } from './runner/c-tests.mjs';
@@ -355,7 +355,7 @@ const server = createServer(async (request, response) => {
       await send(json({ ready: sandboxReady, modules: ['c00', ...Object.keys(cTests), 'shell00', 'shell01'], activeEvaluations, sandbox: 'wsl2-bubblewrap' }, sandboxReady ? 200 : 503));
       return;
     }
-    if (request.method !== 'POST' || !['/evaluate', '/evaluate/github', '/storage/read'].includes(request.url)) {
+    if (request.method !== 'POST' || !['/evaluate', '/evaluate/github', '/storage/read', '/storage/delete', '/storage/delete-piscine-users'].includes(request.url)) {
       await send(json({ error: 'Bulunamadı.' }, 404));
       return;
     }
@@ -366,8 +366,16 @@ const server = createServer(async (request, response) => {
     if (request.url.startsWith('/storage/')) {
       try {
         const body = JSON.parse((await readRequest(request)).toString('utf8'));
-        const result = await readArchive(body.userId, body.scope, body.projectId, body.attemptId);
-        await send(json(result));
+        if (request.url === '/storage/delete-piscine-users') {
+          await deletePiscineUserArchives(body.userIds);
+          await send(json({ ok: true }));
+        } else if (request.url === '/storage/delete') {
+          await deleteArchive(body.userId, body.scope, body.projectId, body.attemptId);
+          await send(json({ ok: true }));
+        } else {
+          const result = await readArchive(body.userId, body.scope, body.projectId, body.attemptId);
+          await send(json(result));
+        }
       } catch { await send(json({ error: 'Yerel arşiv işlemi tamamlanamadı.' }, 400)); }
       return;
     }

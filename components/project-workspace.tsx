@@ -11,6 +11,7 @@ import {
   Clock3,
   GitBranch,
   Lock,
+  Star,
   X,
 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
@@ -226,10 +227,13 @@ export function ProjectWorkspace({
           .map((item) => `${item.id}:${item.status}:${item.reviewStatus ?? ''}:${item.feedbackAt ?? ''}`),
       ].join('|')
     : '';
-  const displayed = viewingAnother ? latest?.details ?? null : result ?? latest?.details ?? null;
   const policy = gradingPolicy(projectId);
-  const passScore = displayed?.passScore ?? policy.passScore;
+  const passScore = policy.passScore;
   const minimumExercises = minimumPassingExercises(projectId, passScore);
+  const requiredExerciseLabels = policy.requiredExercises.map((id: string) => {
+    const exercise = project?.exercises.find((item) => item.id === id);
+    return exercise ? `${id} · ${exercise.title}` : id;
+  });
   const awaitingPeer = Boolean(
     latest?.evaluationPending ||
     (enrollment?.submitted && latest && evaluationRequest?.status !== 'completed'),
@@ -240,6 +244,7 @@ export function ProjectWorkspace({
     : awaitingPeer
       ? null
       : rawScore;
+  const bonusScore = score !== null && score > 100;
   const adminAutomatedScore = awaitingPeer && viewingAnother && user?.role === 'owner'
     ? latest?.score ?? null
     : null;
@@ -459,13 +464,13 @@ export function ProjectWorkspace({
           <ArrowLeft /> {viewingAnother ? `${viewedProject!.profile.displayName} profiline dön` : 'Projelere dön'}
         </Link>
         <div className="project-console">
-          <aside className={`project-score-card ${outcome} ${enrollment ? 'enrolled' : 'not-enrolled'}`}>
-            <div className={`project-result-summary ${enrollmentLocked && !viewingAnother && !enrollment ? 'locked' : outcome}`}>
+          <aside className={`project-score-card ${outcome} ${bonusScore ? 'bonus' : ''} ${enrollment ? 'enrolled' : 'not-enrolled'}`}>
+            <div className={`project-result-summary ${enrollmentLocked && !viewingAnother && !enrollment ? 'locked' : outcome} ${bonusScore ? 'bonus' : ''}`}>
               <span>
                 {enrollmentLocked && !viewingAnother && !enrollment ? (
                   <Lock />
                 ) : outcome === 'passed' ? (
-                  <Check />
+                  <>{bonusScore ? <Star className="project-bonus-star" /> : <Check />}</>
                 ) : outcome === 'revision' ? (
                   <X />
                 ) : (
@@ -482,13 +487,13 @@ export function ProjectWorkspace({
                       ? 'BEKLENİYOR'
                       : 'AVAILABLE'
                   : outcome === 'passed'
-                    ? 'SUCCESS'
+                    ? bonusScore ? 'BONUS SUCCESS' : 'SUCCESS'
                     : 'FAILED'}
               </span>
               {score !== null ? (
                 <strong>
                   {score}
-                  <small>/{displayed?.maxScore ?? policy.maxScore}</small>
+                  <small>/100</small>
                 </strong>
               ) : null}
               <p>
@@ -504,6 +509,16 @@ export function ProjectWorkspace({
                           <span className="project-pass-hint" title="Bu, otomatik test eşiğidir. Nihai sonuçta akran değerlendirmesi ve zorunlu kurallar da geçerlidir.">
                             ex00–ex{String(minimumExercises - 1).padStart(2, '0')} sırayla başarılı olmalı.
                           </span>
+                          {requiredExerciseLabels.length ? (
+                            <span className="project-required-hint">
+                              Zorunlu kazanım: {requiredExerciseLabels.join(', ')}
+                            </span>
+                          ) : null}
+                          {policy.maxScore > 100 ? (
+                            <span className="project-bonus-hint">
+                              <Star /> Bonus egzersizi tamamlayanlar 125/100&apos;e kadar çıkabilir.
+                            </span>
+                          ) : null}
                         </>
                       ) : null}
                     </>}
@@ -553,7 +568,7 @@ export function ProjectWorkspace({
               <dl className="project-evaluation-metrics">
                 <div><dt>SİSTEM PUANI</dt><dd>{evaluationSummary.automatedScore ?? '—'}/100</dd></div>
                 <div><dt>AKRAN PUANI</dt><dd>{evaluationSummary.peerScore ?? '—'}/100</dd></div>
-                <div className={`final-result ${evaluationSummary.finalOutcome ?? 'waiting'}`}><dt>NİHAİ SONUÇ</dt><dd>{evaluationSummary.finalScore ?? '—'}/100</dd></div>
+                <div className={`final-result ${evaluationSummary.finalOutcome ?? 'waiting'} ${(evaluationSummary.finalScore ?? 0) > 100 ? 'bonus' : ''}`}><dt>NİHAİ SONUÇ</dt><dd>{(evaluationSummary.finalScore ?? 0) > 100 ? <Star /> : null}{evaluationSummary.finalScore ?? '—'}/100</dd></div>
                 <div><dt>KONTROL</dt><dd>{evaluationSummary.checkedCriteria}/{evaluationSummary.totalCriteria}</dd></div>
               </dl>
             ) : null}
@@ -578,7 +593,7 @@ export function ProjectWorkspace({
                 {viewingAnother && awaitingPeer ? 'Değerlendirme bekliyor' : stateLabels[displayStatus]}
               </Badge> : null}
             </header>
-            {projectCompleted ? <div className="project-completed-status"><Check /> Bu proje tamamlandı.</div> : null}
+            {projectCompleted ? <div className={`project-completed-status ${bonusScore ? 'bonus' : ''}`}>{bonusScore ? <Star /> : <Check />} {bonusScore ? 'Bu proje bonusla tamamlandı.' : 'Bu proje tamamlandı.'}</div> : null}
             {!viewingAnother && data.piscineReadOnly ? (
               <div className="piscine-readonly-notice">
                 <Clock3 />

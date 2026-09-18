@@ -4,6 +4,7 @@ import { jsonError, readJson } from '@/lib/server/responses';
 import { readPiscineCycleState } from '@/lib/server/piscine-clock';
 import { adminActivity } from '@/lib/server/admin-activity';
 import { resumedDeadline } from '@/lib/server/evaluation-lifecycle';
+import { discardPiscineArchives } from '@/lib/server/evaluation-archive';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,11 +51,14 @@ export async function POST(request: Request) {
   if (body.action === 'reset_projects') {
     if (body.confirmation !== 'TÜM HAVUZ PROJELERİNİ SİL')
       return jsonError('Havuz projelerini silme onayı eksik.', 400);
-    const counts = await db.prepare(`SELECT
+    const [counts, poolUsers] = await Promise.all([
+      db.prepare(`SELECT
       (SELECT COUNT(*) FROM project_enrollments WHERE scope='piscine' AND user_id IN (${poolIds})) AS enrollments,
       (SELECT COUNT(*) FROM evaluations WHERE scope='piscine' AND user_id IN (${poolIds})) AS evaluations,
       (SELECT COUNT(*) FROM progress WHERE scope='piscine' AND user_id IN (${poolIds})) AS progress`)
-      .first<{ enrollments: number; evaluations: number; progress: number }>();
+        .first<{ enrollments: number; evaluations: number; progress: number }>(),
+      db.prepare(`SELECT id FROM users WHERE ${POOL_STUDENT}`).all<{ id: string }>(),
+    ]);
     const detail = `${Number(counts?.enrollments ?? 0)} kayıt, ${Number(counts?.evaluations ?? 0)} teslim/değerlendirme ve ${Number(counts?.progress ?? 0)} ilerleme kaydı silindi.`;
     await db.batch([
       db.prepare(`DELETE FROM evaluation_locks WHERE user_id IN (${poolIds})`),
@@ -64,7 +68,8 @@ export async function POST(request: Request) {
       db.prepare(`DELETE FROM piscine_results WHERE user_id IN (${poolIds})`),
       adminActivity(admin.id, 'pool_projects_reset', null, detail),
     ]);
-    return Response.json({ ok: true, ...counts });
+    const archivesCleared = await discardPiscineArchives(poolUsers.results.map((user) => user.id));
+    return Response.json({ ok: true, ...counts, archivesCleared });
   }
 
   if (body.action === 'reset_evaluations') {

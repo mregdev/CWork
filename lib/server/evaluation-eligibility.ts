@@ -22,7 +22,7 @@ export function effectiveRole(row: {
   profileAdmin?: number | boolean;
 }): AppRole {
   if (row.role === 'owner' || Boolean(row.profileAdmin)) return 'owner';
-  if (Boolean(row.profileStaff)) return 'staff';
+  if (row.profileStaff) return 'staff';
   return 'member';
 }
 
@@ -73,4 +73,3 @@ export async function mayEvaluateProject(
   }
   return (await ordinaryEvaluationProjectIds(userId)).has(itemId);
 }
-

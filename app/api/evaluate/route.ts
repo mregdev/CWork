@@ -10,6 +10,7 @@ import {
 import { consumeRateLimit } from '@/lib/server/rate-limit';
 import { jsonError, rateLimitError } from '@/lib/server/responses';
 import { ensurePiscineWriteAccess, PiscineReadOnlyError } from '@/lib/server/piscine-clock';
+import { discardEvaluationArchive } from '@/lib/server/evaluation-archive';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,7 +106,13 @@ export async function POST(request: Request) {
     }
     if (!isRunnerResult(runnerBody, moduleId)) return jsonError('Test motoru geçersiz bir sonuç döndürdü.', 502);
 
-    const attempt = await recordAutomatedEvaluation(user.id, runnerBody, submissionContext, evaluationId);
+    let attempt: number;
+    try {
+      attempt = await recordAutomatedEvaluation(user.id, runnerBody, submissionContext, evaluationId);
+    } catch (error) {
+      await discardEvaluationArchive(user.id, moduleId, evaluationId);
+      throw error;
+    }
     return Response.json(applyFeedbackLevel(runnerBody, attempt));
   }
   catch (error) {

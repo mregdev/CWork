@@ -64,7 +64,12 @@ export function projectRubric(scope: Scope, id: string): Rubric {
   }
   return {
     version: '53-peer-v2', title: info.title + ' · 53 akran kontrolü',
-    criteria: (topics ?? []).map((label, index) => ({ id: 'check-' + index, label, points: 25 })),
+    criteria: (topics ?? []).map((label, index, criteria) => ({
+      id: 'check-' + index,
+      label,
+      points: Math.floor((index + 1) * 100 / criteria.length) -
+        Math.floor(index * 100 / criteria.length),
+    })),
   };
 }
 export function projectHref(username: string, scope: string, id: string) {

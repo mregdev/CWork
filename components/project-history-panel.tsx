@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Check, ChevronDown, Clock3, X } from 'lucide-react';
+import { Check, CheckCheck, ChevronDown, Clock3, X } from 'lucide-react';
 import { ApiError, requestJson } from '@/lib/client-api';
 import { evaluationLabel } from '@/lib/evaluation-label';
 import type { Mark, ProjectData } from '@/lib/profile-types';
@@ -79,6 +79,7 @@ export function ProjectHistoryPanel({
       {data && !marks.length ? <p className="embedded-history-state"><Clock3 /> Henüz bir deneme yok.</p> : null}
       {marks.map((mark) => {
         const pending = mark.evaluationPending || mark.id === pendingEvaluationId;
+        const bonus = (score(mark) ?? 0) > 100;
         const withdrawn = mark.reviewer === 'Öğrenci' &&
           mark.summary === 'Proje kaydı öğrenci tarafından bırakıldı.';
         const reviews = data?.reviews.filter((review) => review.evaluation_id === mark.id) ?? [];
@@ -91,8 +92,8 @@ export function ProjectHistoryPanel({
                 <strong>Deneme {mark.attemptNumber}</strong>
                 <small>{date(mark.created_at)}{mark.effective && !pending ? ' · Geçerli not' : ''}</small>
               </span>
-              <span className={pending ? 'waiting' : mark.outcome === 'passed' ? 'passed' : 'revision'}>
-                {pending ? <Clock3 /> : mark.outcome === 'passed' ? <Check /> : <X />}
+              <span className={pending ? 'waiting' : mark.outcome === 'passed' ? bonus ? 'passed bonus' : 'passed' : 'revision'}>
+                {pending ? <Clock3 /> : mark.outcome === 'passed' ? bonus ? <CheckCheck /> : <Check /> : <X />}
                 <b>{pending ? 'Değerlendirme bekleniyor' : evaluationLabel(mark.outcome, mark.details)}</b>
                 {pending && showPendingAutomatedScore && mark.score !== null ? (
                   <strong>Otomatik {mark.score}/100</strong>

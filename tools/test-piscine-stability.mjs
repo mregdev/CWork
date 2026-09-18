@@ -42,6 +42,7 @@ function fixture() {
     'lib/project-reviews': { projectInfo: () => ({title:'C00'}), projectRubric: () => ({version:'test',criteria:[]}) },
     'lib/evaluation-feedback': { isRunnerResult: () => true, applyFeedbackLevel: result => result },
     'lib/server/combined-grades': { decisionStatements: async () => [] },
+    'lib/server/evaluation-archive': { discardPiscineArchives: async () => true },
     'lib/curriculum-data': (() => {
       const piscineModules=[...Array.from({length:10},(_,index)=>({id:`c0${index}`,track:'c',status:index?'locked':'active',exercises:[]})),
         {id:'shell00',track:'shell',status:'active',exercises:[]},{id:'shell01',track:'shell',status:'locked',exercises:[]}];
@@ -135,6 +136,30 @@ test('runner writes roll back after reset, withdrawal/re-enrollment and expiry',
     else { await assert.rejects(write,/Eski test sonucu/); assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM evaluations').get().n,0); assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM progress').get().n,0); }
     f.sql.close();
   }
+});
+
+test('a worse retry cannot replace the best successful project grade', async () => {
+  const f=fixture();
+  const insert=(id,outcome,score,createdAt)=>f.sql.prepare(`INSERT INTO evaluations
+    (id,user_id,scope,item_id,outcome,score,summary,reviewer,created_at)
+    VALUES (?,'student','cursus','libft',?,?,?,'tester',?)`)
+    .run(id,outcome,score,id,createdAt);
+  insert('pass-80','passed',80,'2026-01-01T00:00:00.000Z');
+  insert('retry-20','revision',20,'2026-01-02T00:00:00.000Z');
+  let grades=await f.load('lib/server/effective-grades').effectiveProjectGrades('student');
+  assert.equal(grades.length,1); assert.equal(grades[0].evaluationId,'pass-80'); assert.equal(grades[0].score,80);
+  insert('pass-90','passed',90,'2026-01-03T00:00:00.000Z');
+  grades=await f.load('lib/server/effective-grades').effectiveProjectGrades('student');
+  assert.equal(grades[0].evaluationId,'pass-90'); assert.equal(grades[0].score,90);
+  f.sql.prepare(`INSERT INTO evaluation_admin_actions
+    (evaluation_id,admin_id,action,score_override,reason,created_at)
+    VALUES ('pass-90','admin','invalidated',0,'invalid','2026-01-04T00:00:00.000Z')`).run();
+  grades=await f.load('lib/server/effective-grades').effectiveProjectGrades('student');
+  assert.equal(grades[0].source,'admin'); assert.equal(grades[0].outcome,'revision');
+  insert('pass-after-cutoff','passed',70,'2026-01-05T00:00:00.000Z');
+  grades=await f.load('lib/server/effective-grades').effectiveProjectGrades('student');
+  assert.equal(grades[0].evaluationId,'pass-after-cutoff'); assert.equal(grades[0].score,70);
+  f.sql.close();
 });
 
 test('ordinary evaluation visibility stops two C projects ahead and honors the Shell bridge', async () => {
@@ -260,6 +285,24 @@ test('evaluation points transfer once and only after both sides finish', async (
   f.sql.prepare(`INSERT INTO evaluation_point_transactions(id,request_id,user_id,delta,reason,created_at)
     VALUES ('point-cap:reviewer','point-cap','reviewer',1,'review_completed',?)`).run(f.now);
   assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='reviewer'").get().evaluation_points,100);
+  f.sql.close();
+});
+
+test('legacy peer-review forms above 100 points are normalized safely', async () => {
+  const f=fixture(); f.pool(); f.request('legacy-rubric');
+  const session=f.load('app/api/evaluation-requests/[id]/route');
+  await session.PATCH(new Request('http://localhost/api/evaluation-requests/legacy-rubric', {
+    method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim'}),
+  }),{params:Promise.resolve({id:'legacy-rubric'})});
+  const review=f.sql.prepare("SELECT id FROM peer_reviews WHERE evaluation_id='legacy-rubric'").get();
+  const criteria=Array.from({length:5},(_,index)=>({id:`check-${index}`,label:'legacy',points:25}));
+  f.sql.prepare('UPDATE peer_reviews SET rubric_json=? WHERE id=?')
+    .run(JSON.stringify({version:'53-peer-v2',title:'legacy',criteria}),review.id);
+  await f.load('app/api/peer-reviews/[id]/route').PATCH(new Request('http://localhost/review', {
+    method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({action:'evaluate',answers:Object.fromEntries(criteria.map(item=>[item.id,true])),comment:'Eski form tamamlandı.'}),
+  }),{params:Promise.resolve({id:review.id})});
+  assert.equal(f.sql.prepare('SELECT score FROM peer_reviews WHERE id=?').get(review.id).score,100);
   f.sql.close();
 });
 
@@ -396,5 +439,33 @@ test('starting a pool preserves work; destructive pool resets are separate and p
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM project_enrollments WHERE scope='piscine'").get().n,0);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE id='core-eval'").get().n,1);
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM progress WHERE scope='cursus' AND item_id='libft'").get().n,1);
+  f.sql.close();
+});
+
+test('pool result publication is atomic and decisions cannot race a published result', async () => {
+  const f=fixture(); f.pool(-15); f.actor({id:'admin',role:'owner'});
+  for (const [id,decision] of [['student','passed'],['other','failed'],['third','failed'],['reviewer','failed'],['admin','failed']])
+    f.sql.prepare(`INSERT INTO piscine_results(user_id,decision,decided_at,decided_by)
+      VALUES (?,?,?,'admin')`).run(id,decision,f.now);
+  const api=f.load('app/api/piscine-results/route');
+  const publish=()=>api.POST(new Request('http://localhost/api/piscine-results', {
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({confirmation:'SONUÇLARI YAYINLA'}),
+  }));
+  const first=await publish();
+  assert.equal(first.status,200);
+  assert.equal(f.sql.prepare("SELECT status FROM progress WHERE user_id='student' AND scope='cursus' AND item_id='m0'").get().status,'active');
+  assert.equal(f.sql.prepare("SELECT status FROM progress WHERE user_id='student' AND scope='cursus' AND item_id='libft'").get().status,'active');
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM progress WHERE user_id='other' AND scope='cursus'").get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM admin_activity WHERE action='results_published'").get().n,1);
+
+  const changed=await api.PATCH(new Request('http://localhost/api/piscine-results', {
+    method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({userId:'other',decision:'passed'}),
+  }));
+  assert.equal(changed.status,409);
+  assert.equal(f.sql.prepare("SELECT decision FROM piscine_results WHERE user_id='other'").get().decision,'failed');
+  assert.equal((await publish()).status,409);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM admin_activity WHERE action='results_published'").get().n,1);
   f.sql.close();
 });

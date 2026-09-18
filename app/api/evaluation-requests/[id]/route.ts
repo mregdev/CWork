@@ -92,8 +92,8 @@ export async function GET(request: Request, context: Context) {
         claimedViaStaffPanel: Boolean(row.claimedViaStaffPanel),
         scope: row.scope, itemId: row.itemId, title: info.title,
         createdAt: row.createdAt, claimedAt: row.claimedAt,
-        leaseExpiresAt: row.claimedAt
-          ? new Date(Date.parse(String(row.claimedAt)) + REVIEW_LEASE_MS).toISOString()
+        leaseExpiresAt: typeof row.claimedAt === 'string' && Number.isFinite(Date.parse(row.claimedAt))
+          ? new Date(Date.parse(row.claimedAt) + REVIEW_LEASE_MS).toISOString()
           : null,
         completedAt: row.completedAt,
         repositoryUrl: details?.repositoryUrl ?? null,

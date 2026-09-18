@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check, ChevronDown, Clock3, ExternalLink, Eye, GitBranch, LockKeyhole, MessageSquare, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Clock3, ExternalLink, Eye, GitBranch, LockKeyhole, MessageSquare, Star, X } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { MemberAvatar } from '@/components/member-avatar';
 import { EvaluationCriterionRow } from '@/components/evaluation-criterion-row';
@@ -186,8 +186,8 @@ export function EvaluationSessionScreen({
         {error ? <p className="evaluation-action-error" role="alert">{error}</p> : null}
         <div className="evaluation-intra-layout">
           {!embedded ? <aside className="evaluation-project-summary">
-            <div className={`evaluation-result-tile ${data.session.finalOutcome ?? 'waiting'}`}>
-              <span>{data.session.finalOutcome === 'passed' ? <><Check /> SUCCESS</> : data.session.finalOutcome === 'revision' ? '× RETRY' : <><Clock3 /> WAITING</>}</span>
+            <div className={`evaluation-result-tile ${data.session.finalOutcome ?? 'waiting'} ${(data.session.finalScore ?? 0) > 100 ? 'bonus' : ''}`}>
+              <span>{data.session.finalOutcome === 'passed' ? (data.session.finalScore ?? 0) > 100 ? <><Star /> BONUS SUCCESS</> : <><Check /> SUCCESS</> : data.session.finalOutcome === 'revision' ? '× RETRY' : <><Clock3 /> WAITING</>}</span>
               <strong>{revealScores ? data.session.finalScore ?? '—' : '—'}<small>/100</small></strong>
               <p>{conversationCompleted ? 'Nihai proje sonucu' : 'Değerlendirme devam ediyor'}</p>
             </div>

@@ -75,20 +75,21 @@ export async function recordAutomatedEvaluation(
   const omitted = Math.max(0, result.total - result.results.length);
   const now = new Date().toISOString();
   const summary = result.outcome === 'passed'
-    ? `${result.score}/${result.maxScore ?? 100} puanla geçti; ${result.passed}/${result.results.length} teslim edilen egzersiz onaylandı.${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}`
-    : `${result.score}/${result.maxScore ?? 100} puan; ${result.passed}/${result.results.length} teslim edilen egzersiz onaylandı.${failed.length ? ' Tekrar gerekenler: ' + failed.map((exercise) => exercise.id).join(', ') + '.' : ''}${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}${pending.length ? ' Çıktısı doğru, puan kırılmadan akran incelemesi bekleyenler: ' + pending.map((exercise) => exercise.id).join(', ') + '.' : ''}`;
+    ? `${result.score}/100 puanla otomatik aşamayı geçti${result.score > 100 ? ' ve bonus kazandı' : ''}; ${result.passed + pending.length}/${result.results.length} teslim edilen egzersizin davranışı onaylandı.${pending.length ? ` Yöntemi akran incelemesinde doğrulanacaklar: ${pending.map((exercise) => exercise.id).join(', ')}.` : ''}${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}`
+    : `${result.score}/100 puan; ${result.passed}/${result.results.length} teslim edilen egzersiz onaylandı.${failed.length ? ' Tekrar gerekenler: ' + failed.map((exercise) => exercise.id).join(', ') + '.' : ''}${omitted ? ` ${omitted} son egzersiz teslim edilmedi.` : ''}${pending.length ? ' Çıktısı doğru, puan kırılmadan akran incelemesi bekleyenler: ' + pending.map((exercise) => exercise.id).join(', ') + '.' : ''}`;
   const statements: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO evaluations (
-        id, user_id, scope, item_id, exercise_id, outcome, score, summary, reviewer, created_at, details_json,
+        id, user_id, scope, item_id, exercise_id, outcome, score, display_score, summary, reviewer, created_at, details_json,
         submission_enrollment_at, submission_cycle_at
-      ) VALUES (?, ?, 'piscine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, 'piscine', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       archivedId ?? crypto.randomUUID(),
       userId,
       result.module,
       result.outcome === 'revision' ? firstFailed?.id ?? null : null,
       result.outcome,
+      Math.min(result.score, 100),
       result.score,
       summary,
       AUTOMATED_REVIEWER,

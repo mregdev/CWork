@@ -15,6 +15,7 @@ import {
   BadgeCheck,
   CalendarDays,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   Clock3,
@@ -126,17 +127,6 @@ function relativeAge(value: string) {
   return years === 1 ? '1 year ago' : `${years} years ago`;
 }
 
-const multiBonusProjects = new Set([
-  'minishell',
-  'philosophers',
-  'cub3d',
-  'minirt',
-  'webserv',
-  'ft_irc',
-  'inception',
-  'ft_transcendence',
-]);
-
 function pendingPeerEvaluation(mark: Mark) {
   return mark.evaluationPending;
 }
@@ -151,12 +141,10 @@ function ProfileMarkScore({ mark }: { mark: Mark }) {
     );
   const score = mark.combinedScore ?? mark.score ?? 0;
   const bonus = score > 100;
-  const multiBonus =
-    bonus && multiBonusProjects.has(mark.item_id.toLowerCase());
   const className =
     mark.outcome === 'passed'
       ? bonus
-        ? `bonus${multiBonus ? ' multi-bonus' : ''}`
+        ? 'bonus'
         : 'passed'
       : 'revision';
   return (
@@ -164,14 +152,8 @@ function ProfileMarkScore({ mark }: { mark: Mark }) {
       <i aria-hidden="true">
         {mark.outcome !== 'passed' ? (
           '×'
-        ) : multiBonus ? (
-          <>
-            <span>☆</span>
-            <span>☆</span>
-            <span>☆</span>
-          </>
         ) : bonus ? (
-          '☆'
+          <CheckCheck />
         ) : (
           '✓'
         )}

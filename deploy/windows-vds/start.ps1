@@ -46,7 +46,9 @@ if ($existingState) {
     foreach ($entry in @($existingState.processes)) {
         if (-not (Test-CWorkProcessIdentity -Entry $entry)) { $allAlive = $false }
     }
-    if ($allAlive -and (Test-CWorkTcpPort -Port 3000) -and (Test-CWorkTcpPort -Port 43142) -and (Test-CWorkTcpPort -Port 80)) {
+    if ($allAlive -and (Test-CWorkTcpPort -Port 3000) -and
+        (Test-CWorkHttp -Uri 'http://127.0.0.1:43142/health' -TimeoutSec 2) -and
+        (Test-CWorkTcpPort -Port 80)) {
         if (-not $Quiet) { Write-Host "CWork 53 zaten acik: $($config.publicUrl)" -ForegroundColor Green }
         if (-not $NoProgress) { Write-CWorkProgress -Percent 100 -Status 'Site zaten acik' }
         return
@@ -113,7 +115,12 @@ try {
             }
         }
         if (-not $webReady) { $webReady = (Test-CWorkTcpPort -Port 3000) -and (Test-CWorkTcpPort -Port 80) }
-        if (-not $runnerReady) { $runnerReady = Test-CWorkTcpPort -Port 43142 }
+        # Opening the TCP port is not enough: the process can be alive while
+        # WSL, the cwork user or Bubblewrap is unavailable. /health returns 503
+        # until an actual sandbox probe succeeds.
+        if (-not $runnerReady) {
+            $runnerReady = Test-CWorkHttp -Uri 'http://127.0.0.1:43142/health' -TimeoutSec 2
+        }
         if ($webReady -and $runnerReady) { break }
         if (-not $Quiet -and $attempt % 5 -eq 0) {
             $webState = if ($webReady) { 'hazir' } else { 'bekleniyor' }

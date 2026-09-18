@@ -1,6 +1,6 @@
 import type { AutomatedEvaluationResult, EvaluationStage, ExerciseEvaluationResult } from './evaluator-types';
 import { piscineModules } from './curriculum-data';
-import { GRADING_POLICY_VERSION, getGradingProfile, scoreAutomatedResults } from './grading-policy-data.mjs';
+import { getGradingProfileForVersion, scoreWithProfile } from './grading-policy-data.mjs';
 const stages = new Set<EvaluationStage>(['validation', 'compile', 'rules', 'review', 'link', 'runtime', 'output', 'complete']);
 const c00Hints: Record<string, [string, string]> = {
   ex00: [
@@ -59,7 +59,8 @@ export function isRunnerResult(value: unknown, moduleId: string): value is Autom
   const selectedModule = piscineModules.find((item) => item.id === moduleId && item.automated);
   if (!selectedModule || result.module !== moduleId || !Array.isArray(result.results)) return false;
   if (result.total !== selectedModule.total) return false;
-  const modern = result.policyVersion === GRADING_POLICY_VERSION;
+  const versionedProfile = getGradingProfileForVersion(moduleId, result.policyVersion);
+  const registeredVersion = Boolean(versionedProfile);
   const hasRepositoryUrl = typeof result.repositoryUrl === 'string';
   const hasCommitSha = typeof result.commitSha === 'string';
   if (hasRepositoryUrl !== hasCommitSha) return false;
@@ -72,8 +73,8 @@ export function isRunnerResult(value: unknown, moduleId: string): value is Autom
         || !/^[a-f0-9]{40}$/u.test(result.commitSha!)) return false;
     } catch { return false; }
   }
-  if (modern && (result.submitted !== result.results.length || result.results.length < 1 || result.results.length > selectedModule.total)) return false;
-  if (!modern && result.results.length !== selectedModule.total) return false;
+  if (registeredVersion && (result.submitted !== result.results.length || result.results.length < 1 || result.results.length > selectedModule.total)) return false;
+  if (!registeredVersion && result.results.length !== selectedModule.total) return false;
   const ids = new Set<string>();
   for (const [index, raw] of result.results.entries()) {
     if (!raw || typeof raw !== 'object') return false;
@@ -83,16 +84,16 @@ export function isRunnerResult(value: unknown, moduleId: string): value is Autom
       || !stages.has(item.stage as EvaluationStage) || typeof item.message !== 'string'
       || !Number.isFinite(item.durationMs) || item.durationMs! < 0) return false;
     if ((item.status === 'passed') !== (item.stage === 'complete')) return false;
-    if (modern && item.id !== selectedModule.exercises[index]?.id) return false;
+    if (registeredVersion && item.id !== selectedModule.exercises[index]?.id) return false;
     ids.add(item.id!);
   }
   const passed = result.results.filter((item) => item.status === 'passed').length;
   const pending = result.results.filter((item) => item.stage === 'review').length;
   if (result.passed !== passed) return false;
-  if (!modern) return result.score === Math.round((passed + pending) / selectedModule.total * 100)
+  if (!registeredVersion) return result.score === Math.round((passed + pending) / selectedModule.total * 100)
     && result.outcome === (passed === selectedModule.total ? 'passed' : 'revision');
-  const profile = getGradingProfile(moduleId);
-  const grade = scoreAutomatedResults(moduleId, selectedModule.exercises.map((exercise) => exercise.id), result.results);
+  const profile = versionedProfile;
+  const grade = scoreWithProfile(profile, selectedModule.exercises.map((exercise) => exercise.id), result.results);
   return Boolean(profile && grade && result.passScore === profile.passScore && result.maxScore === profile.maxScore
     && result.score === grade.score && result.outcome === grade.outcome);
 }
