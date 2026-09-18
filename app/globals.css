@@ -267,19 +267,7 @@ footer svg { width: 12px; }
 .site-mark { display: block; width: 100%; height: 100%; object-fit: contain; }
 .auth-loading p { font-family: var(--font-geist-mono), monospace; font-size: .75rem; }
 .login-shell { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(420px, .85fr); background: var(--panel-deep); }
-.login-brand-panel { position: relative; display: flex; min-height: 100vh; overflow: hidden; padding: clamp(28px, 5vw, 72px); background: var(--panel-deep); }
-.login-grid { position: absolute; inset: 0; opacity: .28; background-image: linear-gradient(rgba(0, 186, 188, .25) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 186, 188, .25) 1px, transparent 1px), radial-gradient(circle at 50% 50%, rgba(0, 186, 188, .32), transparent 55%); background-size: 64px 64px, 64px 64px, auto; }
-.login-grid::before, .login-grid::after { content: ''; position: absolute; top: 50%; left: 50%; border: 1px solid var(--primary); border-radius: 50%; transform: translate(-50%, -50%); }
-.login-grid::before { width: 44vw; height: 44vw; max-width: 620px; max-height: 620px; }
-.login-grid::after { width: 28vw; height: 28vw; max-width: 390px; max-height: 390px; }
-.login-logo { position: absolute; z-index: 2; top: 24px; left: 28px; display: block; width: 112px; height: 78px; overflow: hidden; background: #000; }
-.login-brand-copy { position: relative; z-index: 2; align-self: center; }
-.login-brand-copy > span { color: var(--primary); font-family: var(--font-geist-mono), monospace; font-size: .72rem; letter-spacing: .16em; }
-.login-brand-copy h1 { margin-top: 22px; font-size: clamp(4rem, 8vw, 8.5rem); line-height: .78; letter-spacing: -.075em; font-weight: 700; text-transform: uppercase; }
-.login-brand-copy h1 em { color: var(--primary); font-style: normal; }
-.login-brand-copy p { max-width: 430px; margin-top: 34px; color: var(--muted-foreground); font-size: 1rem; }
-.login-coordinates { position: absolute; right: 32px; bottom: 28px; color: var(--muted-foreground); font-family: var(--font-geist-mono), monospace; font-size: .65rem; text-align: right; }
-.login-form-panel { display: grid; place-items: center; min-height: 100vh; padding: 40px; background: var(--panel-deep); }
+.login-form-panel { position: relative; display: grid; place-items: center; min-height: 100vh; padding: 40px 40px 70px; background: var(--panel-deep); }
 .login-form { width: min(100%, 410px); }
 .login-form-heading { margin-bottom: 38px; }
 .login-form-heading h2 { margin-top: 12px; font-size: 2rem; font-weight: 500; }
@@ -329,9 +317,7 @@ footer svg { width: 12px; }
   .profile-strip > div { border-bottom: 1px solid var(--border); }
   .workspace-grid { grid-template-columns: 1fr; }
   .login-shell { grid-template-columns: 1fr; }
-  .login-brand-panel { min-height: 380px; }
   .login-form-panel { min-height: 620px; }
-  .login-brand-copy h1 { font-size: clamp(3.8rem, 12vw, 7rem); }
 }
 
 @media (max-width: 760px) {
@@ -368,9 +354,6 @@ footer svg { width: 12px; }
   .profile-avatar { width: 72px; height: 72px; }
   .current-card [data-slot='card-header'], .module-detail [data-slot='card-header'] { grid-template-columns: 1fr; }
   .current-function { justify-self: start; }
-  .login-brand-panel { min-height: 310px; padding: 90px 25px 30px; }
-  .login-brand-copy h1 { font-size: 3.55rem; }
-  .login-brand-copy p { margin-top: 20px; }
   .login-form-panel { min-height: 600px; padding: 34px 22px 70px; }
   .local-only-note { right: 22px; }
   .user-row { grid-template-columns: auto 1fr; }

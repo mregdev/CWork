@@ -3,7 +3,6 @@
 import { useEffect, useState, type ComponentProps } from 'react';
 import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
@@ -13,6 +12,8 @@ import { Spinner } from '@/components/ui/spinner';
 
 import { requestJson } from '@/lib/client-api';
 import { AppearanceControls } from '@/components/appearance';
+import { AuthVisual } from '@/components/auth-visual';
+import { useAuthTransition } from '@/hooks/use-auth-transition';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -20,7 +21,7 @@ export default function LoginPage() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [canSetup, setCanSetup] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const { phase, submitting, begin, complete, fail } = useAuthTransition();
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -47,8 +48,7 @@ export default function LoginPage() {
 
   const submit: NonNullable<ComponentProps<'form'>['onSubmit']> = async (event) => {
     event.preventDefault();
-    if (submitting || checking) return;
-    setSubmitting(true);
+    if (checking || !begin()) return;
     setError('');
     const form = new FormData(event.currentTarget);
     const body = {
@@ -65,24 +65,15 @@ export default function LoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      router.replace('/');
+      complete(() => router.replace('/'));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Giriş yapılamadı.');
-    } finally { setSubmitting(false); }
+      if (fail()) setError(reason instanceof Error ? reason.message : 'Giriş yapılamadı.');
+    }
   };
 
   return (
     <main className="login-shell">
-      <section className="login-brand-panel" aria-label="CWork Local Intra">
-        <div className="login-grid" aria-hidden="true" />
-        <span className="login-logo"><Image className="site-mark" src="/53.png" alt="53" width={269} height={152} priority /></span>
-        <div className="login-brand-copy">
-          <span>CWORK / LOCAL INTRA</span>
-          <h1>Learn.<br />Build.<br /><em>Repeat.</em></h1>
-          <p>Birlikte öğren, kendi rotanı takip et.</p>
-        </div>
-        <div className="login-coordinates">41.0201° N<br />40.5234° E</div>
-      </section>
+      <AuthVisual phase={checking ? 'checking' : phase} />
       <section className="login-form-panel">
         <form className="login-form" onSubmit={submit}>
           <div className="login-form-heading">
@@ -102,10 +93,10 @@ export default function LoginPage() {
               <Button className="login-submit" disabled={submitting} type="submit">{submitting ? <Spinner /> : null}{setupRequired ? 'Hesabı oluştur' : 'Giriş yap'}<ArrowRight /></Button>
             </>
           )}
-          {!checking && !setupRequired ? <Link className="register-link" href="/register">İlk kez mi geliyorsun? Öğrenci hesabı oluştur</Link> : null}
+          {!checking && !setupRequired ? <Link className="register-link" href="/register" style={submitting ? { visibility: 'hidden' } : undefined}>İlk kez mi geliyorsun? Öğrenci hesabı oluştur</Link> : null}
         </form>
         <details className="login-theme-settings"><summary>Görünüm ayarları</summary><AppearanceControls /></details>
-        <p className="local-only-note">LOCAL ONLY · İnternete yayınlanmaz</p>
+        <p className="local-only-note">LOCAL ONLY</p>
       </section>
     </main>
   );

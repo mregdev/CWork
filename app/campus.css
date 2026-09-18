@@ -277,7 +277,6 @@ html[data-background='soft'] .campus-main { background-image: radial-gradient(el
 .skip-link { position: fixed; left: 12px; top: -100px; z-index: 100; padding: 12px; background: var(--card); color: var(--primary); }
 .skip-link:focus { top: 12px; }
 a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-.login-brand-panel { background: var(--secondary); }.login-brand-copy h1 { color: var(--foreground); }
 .login-appearance { position: absolute; right: 24px; top: 18px; color: var(--primary); font-size: 14px; }
 .login-form-panel { align-content: center; gap: 24px; }
 .login-theme-settings { width: min(100%, 410px); font-size: 14px; }
