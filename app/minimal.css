@@ -2000,6 +2000,9 @@ body {
   color: var(--queued);
   font: 12px var(--font-geist-mono);
 }
+.project-deadline.paused { color: var(--primary); font-weight: 650; }
+.project-submit-notice.cancelled { display: grid; gap: 10px; border-left: 3px solid var(--revision); color: var(--foreground); }
+.project-submit-notice.cancelled button { width: fit-content; }
 .admin-automated-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2064,6 +2067,24 @@ body {
   color: var(--muted-foreground);
   opacity: 1;
 }
+.project-retry-cooldown {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border-left: 3px solid var(--queued);
+  background: color-mix(in srgb, var(--queued) 9%, var(--card));
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.project-retry-cooldown svg {
+  width: 15px;
+  min-width: 15px;
+  color: var(--queued);
+}
+.project-retry-cooldown strong { color: var(--foreground); }
 .project-withdraw-action {
   width: 100%;
   min-height: 40px;
@@ -2378,6 +2399,11 @@ body {
   align-items: center;
   gap: 8px;
 }
+.user-row .user-evaluation-points {
+  color: var(--primary) !important;
+  font-family: var(--font-geist-mono), monospace;
+  font-weight: 700;
+}
 .profile-badge-action.staff {
   color: var(--passed);
   border-color: color-mix(in srgb, var(--passed) 58%, var(--border));
@@ -2518,6 +2544,10 @@ body {
   padding-left: 14px;
   border-left: 1px solid var(--border);
 }
+.piscine-control-actions .piscine-all-points-field {
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
 .piscine-control-actions input,
 .piscine-day-control input {
   height: 36px;
@@ -2562,6 +2592,34 @@ body {
   color: var(--revision);
   border-color: color-mix(in srgb, var(--revision) 55%, var(--border));
 }
+.piscine-destructive-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px;
+  border: 1px solid color-mix(in srgb, var(--revision) 35%, var(--border));
+  background: color-mix(in srgb, var(--revision) 4%, var(--card));
+}
+.piscine-destructive-actions > span {
+  min-width: 230px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin-right: auto;
+}
+.piscine-destructive-actions > span svg {
+  grid-row: 1 / 3;
+  width: 17px;
+  color: var(--revision);
+}
+.piscine-destructive-actions > span small { color: var(--muted-foreground); }
+.piscine-destructive-actions button {
+  border-color: color-mix(in srgb, var(--revision) 48%, var(--border));
+  color: var(--revision);
+}
+.piscine-destructive-actions button.danger {
+  background: color-mix(in srgb, var(--revision) 10%, transparent);
+}
 .user-row .user-piscine-time {
   color: var(--primary);
   font-family: var(--font-geist-mono), monospace;
@@ -2578,6 +2636,29 @@ body {
   padding-left: 10px;
   border-left: 1px solid var(--border);
 }
+.evaluation-point-control {
+  display: grid;
+  grid-template-columns: 105px 92px auto;
+  align-items: center;
+  gap: 7px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+.evaluation-point-control label {
+  color: var(--muted-foreground);
+  font: 650 12px var(--font-geist-mono), monospace;
+  letter-spacing: 0.08em;
+}
+.evaluation-point-control input {
+  width: 92px;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font: 12px var(--font-geist-mono), monospace;
+}
+.evaluation-point-control button { min-height: 36px; border-radius: 1px; font-size: 12px; }
 .piscine-day-control input {
   width: 92px;
   padding: 0 8px;
@@ -2602,26 +2683,32 @@ body {
   .piscine-control-stats > span:last-child {
     border-bottom: 0;
   }
-  .piscine-day-control {
+  .piscine-day-control,
+  .evaluation-point-control {
     width: 100%;
     grid-template-columns: 1fr auto;
     padding: 9px 0 0;
     border-left: 0;
     border-top: 1px solid var(--border);
   }
-  .piscine-control-actions .piscine-all-days-field {
+  .piscine-control-actions .piscine-all-days-field,
+  .piscine-control-actions .piscine-all-points-field {
     width: 100%;
     margin-left: 0;
     padding: 12px 0 0;
     border-left: 0;
     border-top: 1px solid var(--border);
   }
-  .piscine-day-control label {
+  .piscine-day-control label,
+  .evaluation-point-control label {
     grid-column: 1 / -1;
   }
-  .piscine-day-control input {
+  .piscine-day-control input,
+  .evaluation-point-control input {
     width: 100%;
   }
+  .piscine-destructive-actions { align-items: stretch; flex-direction: column; }
+  .piscine-destructive-actions > span { margin: 0 0 4px; }
 }
 
 /* Dedicated owner workspace for learner attempts and immutable source archives. */
@@ -4399,6 +4486,18 @@ body {
 .claimed-evaluation-link span { color: var(--muted-foreground); font-size: 13px; }
 .claimed-evaluation-link svg { width: 16px; }
 
+.evaluation-activity-board { margin: 22px 0; border: 1px solid var(--border); background: var(--card); }
+.evaluation-activity-board > header { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.evaluation-activity-board > header h3 { margin-top: 4px; font-size: 18px; }
+.evaluation-activity-board > .people-muted { padding: 22px 20px; }
+.evaluation-activity-board > div > article { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 11px; min-height: 60px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
+.evaluation-activity-board > div > article:last-child { border-bottom: 0; }
+.evaluation-activity-board article > svg { width: 16px; color: var(--primary); }
+.evaluation-activity-board article > span { display: grid; gap: 3px; }
+.evaluation-activity-board article small, .evaluation-activity-board article time { color: var(--muted-foreground); font-size: 11px; }
+.evaluation-activity-board article.cancelled { border-left: 3px solid var(--revision); background: color-mix(in srgb, var(--revision) 6%, var(--card)); }
+.evaluation-activity-board article.cancelled > svg, .evaluation-activity-board article.cancelled strong { color: var(--revision); }
+
 .feedback-history-board { display: grid; gap: 26px; margin-top: 28px; }
 .feedback-history-group { border: 1px solid var(--border); background: var(--card); }
 .feedback-history-group > header { min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 18px 22px; border-bottom: 1px solid var(--border); }
@@ -4469,6 +4568,13 @@ body {
 .evaluation-session-header > b.completed { color: var(--passed); }
 .evaluation-session-header > b svg { width: 15px; }
 .evaluation-intra-card > .admin-readonly-notice { margin: 16px 22px 0; }
+.evaluation-lease-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 16px 20px 0; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--queued) 45%, var(--border)); background: color-mix(in srgb, var(--queued) 7%, var(--card)); }
+.evaluation-lease-bar > span { display: grid; grid-template-columns: 18px auto; align-items: center; gap: 1px 8px; }
+.evaluation-lease-bar svg { width: 16px; color: var(--queued); }
+.evaluation-lease-bar b { color: var(--queued); font: 700 16px var(--font-geist-mono), monospace; }
+.evaluation-lease-bar small { grid-column: 2; color: var(--muted-foreground); font-size: 11px; }
+.evaluation-lease-bar button { color: var(--revision); }
+.evaluation-action-error { margin: 10px 20px 0; color: var(--revision); font-size: 12px; }
 .evaluation-intra-layout { display: grid; grid-template-columns: 225px minmax(0, 1fr); gap: 20px; padding: 20px; }
 .evaluation-project-summary { min-width: 0; }
 .evaluation-result-tile { min-height: 190px; display: flex; flex-direction: column; justify-content: center; padding: 22px; color: #fff; background: #525b65; }
@@ -4649,6 +4755,20 @@ body {
 .admin-evaluation-sessions > article small { color: var(--muted-foreground); font-size: 12px; }
 .admin-evaluation-sessions > article > a { display: inline-flex; align-items: center; gap: 7px; color: var(--primary); font-size: 12px; }
 .admin-evaluation-sessions > article > a svg { width: 14px; }
+.admin-evaluation-logs { border-top: 1px solid var(--border); }
+.admin-evaluation-logs > header { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 16px 20px; }
+.admin-evaluation-logs > header > span { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 9px; }
+.admin-evaluation-logs > header > span svg { grid-row: 1 / 3; width: 18px; color: var(--primary); }
+.admin-evaluation-logs > header small { color: var(--muted-foreground); font-size: 11px; }
+.admin-evaluation-logs > header label { display: grid; gap: 3px; color: var(--muted-foreground); font-size: 10px; }
+.admin-evaluation-logs select { min-width: 210px; height: 34px; padding: 0 9px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); }
+.admin-evaluation-logs > div { max-height: 440px; overflow: auto; border-top: 1px solid var(--border); }
+.admin-evaluation-logs article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; padding: 11px 20px; border-bottom: 1px solid var(--border); }
+.admin-evaluation-logs article > span { display: grid; gap: 3px; }
+.admin-evaluation-logs article small, .admin-evaluation-logs article time { color: var(--muted-foreground); font-size: 11px; }
+.admin-evaluation-logs article.cancelled { border-left: 3px solid var(--revision); background: color-mix(in srgb, var(--revision) 7%, var(--card)); }
+.admin-evaluation-logs article.cancelled strong { color: var(--revision); }
+.admin-evaluation-logs > div > p { padding: 18px 20px; color: var(--muted-foreground); font-size: 12px; }
 
 @media (max-width: 820px) {
   .evaluation-session-grid { grid-template-columns: 1fr; }
@@ -4664,6 +4784,12 @@ body {
   .open-evaluation-board > article { grid-template-columns: 42px minmax(0, 1fr); }
   .open-evaluation-board > article > button, .open-evaluation-board > article > b { grid-column: 2; justify-self: start; }
   .admin-evaluation-template-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evaluation-lease-bar, .admin-evaluation-logs > header { align-items: stretch; flex-direction: column; }
+  .admin-evaluation-logs select { width: 100%; }
+  .evaluation-activity-board > div > article { grid-template-columns: 20px minmax(0, 1fr); }
+  .evaluation-activity-board article time { grid-column: 2; }
+  .admin-evaluation-logs article { grid-template-columns: 1fr; }
+  .admin-evaluation-logs article time { grid-column: 1; }
 }
 
 @media (max-width: 560px) {

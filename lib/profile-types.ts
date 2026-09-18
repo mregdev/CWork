@@ -24,8 +24,15 @@ export type Enrollment = {
   title: string;
   created_at: string;
   deadline_at?: string | null;
+  evaluation_paused_at?: string | null;
   submitted: boolean;
   repository_path?: string | null;
+};
+export type ProjectRetryCooldown = {
+  scope: Scope;
+  itemId: string;
+  availableAt: string;
+  remainingSeconds: number;
 };
 export type Mark = {
   id: string;
@@ -120,6 +127,23 @@ export type EvaluationRequestSummary = {
   feedbackAt: string | null;
   decisionFinalized: boolean;
 };
+export type EvaluationActivityItem = {
+  id: string;
+  requestId: string;
+  evaluationId: string;
+  ownerId: string;
+  ownerUsername: string;
+  ownerName: string;
+  reviewerId: string | null;
+  reviewerUsername: string | null;
+  reviewerName: string | null;
+  scope: Scope;
+  itemId: string;
+  title: string;
+  eventType: 'opened' | 'claimed' | 'cancelled_by_reviewer' | 'cancelled_by_owner' | 'cancelled_by_admin' | 'expired' | 'completed' | 'reopened' | 'admin_reopened';
+  detail: string;
+  createdAt: string;
+};
 export type DailyLogtime = { date: string; seconds: number };
 export type ProfileData = {
   viewerId: string;
@@ -136,7 +160,7 @@ export type ProfileData = {
 };
 export type ProjectData = {
   viewerId: string;
-  viewerRole: 'owner' | 'member';
+  viewerRole: 'owner' | 'staff' | 'member';
   profile: PublicProfile;
   project: { title: string; subjectUrl: string | null };
   scope: Scope;

@@ -1,4 +1,4 @@
-import { getSessionUser, isSameOrigin } from '@/lib/server/auth';
+import { getActualSessionUser, isSameOrigin } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { jsonError, readJson } from '@/lib/server/responses';
 
@@ -13,7 +13,8 @@ function isProfileBadge(value: unknown): value is ProfileBadge {
 export async function PATCH(request: Request, context: Context) {
   if (!isSameOrigin(request))
     return jsonError('İstek kaynağı doğrulanamadı.', 403);
-  if ((await getSessionUser(request))?.role !== 'owner') {
+  const admin = await getActualSessionUser(request);
+  if (admin?.actualRole !== 'owner' || admin.adminViewMode !== 'admin') {
     return jsonError(
       'Profil etiketlerini yalnızca yönetici düzenleyebilir.',
       403,
@@ -30,16 +31,22 @@ export async function PATCH(request: Request, context: Context) {
 
   const { id } = await context.params;
   const user = await getDb()
-    .prepare('SELECT id FROM users WHERE id = ?')
+    .prepare('SELECT id,role FROM users WHERE id = ?')
     .bind(id)
-    .first();
+    .first<{ id: string; role: string }>();
   if (!user) return jsonError('Kullanıcı bulunamadı.', 404);
+  if (user.role === 'owner')
+    return jsonError('Kurucu yönetici rolü değiştirilemez.', 409);
+  if (id === admin.id)
+    return jsonError('Kendi yönetici rolünü bu ekrandan değiştiremezsin.', 409);
 
-  await getDb()
-    .prepare(
-      `UPDATE users SET ${body.badge === 'staff' ? 'profile_staff' : 'profile_admin'} = ? WHERE id = ?`,
-    )
-    .bind(body.enabled ? 1 : 0, id)
-    .run();
-  return Response.json({ ok: true, badge: body.badge, enabled: body.enabled });
+  const role = body.enabled ? body.badge : 'member';
+  await getDb().prepare(`UPDATE users SET profile_staff=?,profile_admin=? WHERE id=?`)
+    .bind(role === 'staff' ? 1 : 0, role === 'admin' ? 1 : 0, id).run();
+  return Response.json({
+    ok: true,
+    badge: body.badge,
+    enabled: body.enabled,
+    role: role === 'admin' ? 'owner' : role,
+  });
 }

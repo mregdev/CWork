@@ -70,7 +70,7 @@ export async function listProfiles() {
       return {
         ...profile,
         cursusAccess,
-        evaluationPoints: Number(profile.evaluationPoints ?? 50),
+        evaluationPoints: Number(profile.evaluationPoints ?? 10),
         profileTheme: normalizeProfileTheme(profile.profileTheme),
         profileColor: normalizeProfileColor(profile.profileColor),
         profileStaff: Boolean(profile.profileStaff),
@@ -109,7 +109,7 @@ export async function findProfile(username: string) {
   return {
     ...profile,
     cursusAccess,
-    evaluationPoints: Number(profile.evaluationPoints ?? 50),
+    evaluationPoints: Number(profile.evaluationPoints ?? 10),
     profileTheme: normalizeProfileTheme(profile.profileTheme),
     profileColor: normalizeProfileColor(profile.profileColor),
     profileStaff: Boolean(profile.profileStaff),

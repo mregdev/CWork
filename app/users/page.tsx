@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   CalendarClock,
   Code2,
+  Coins,
   ClipboardCheck,
   Eye,
   EyeOff,
@@ -16,6 +17,7 @@ import {
   ShieldAlert,
   Square,
   Trophy,
+  Trash2,
   UnlockKeyhole,
   UserRound,
   XCircle,
@@ -47,9 +49,10 @@ type UserItem = {
   id: string;
   username: string;
   displayName: string;
-  role: 'owner' | 'member';
+  role: 'owner' | 'staff' | 'member';
   profileStaff: number | boolean;
   profileAdmin: number | boolean;
+  evaluationPoints: number;
   createdAt: string;
   piscineComplete: number | boolean;
   piscineResult: 'passed' | 'failed' | null;
@@ -83,6 +86,13 @@ type EvaluationSessionItem = {
   reviewSubmitted: number | boolean;
 };
 type AdminActivity = { id: string; detail: string; createdAt: string; adminName: string };
+type EvaluationLogItem = {
+  id: string; requestId: string;
+  eventType: 'opened' | 'claimed' | 'cancelled_by_reviewer' | 'cancelled_by_owner' | 'cancelled_by_admin' | 'expired' | 'completed' | 'reopened' | 'admin_reopened';
+  detail: string; createdAt: string; scope: string; itemId: string; title: string;
+  ownerId: string; ownerUsername: string; ownerName: string;
+  reviewerId: string | null; reviewerUsername: string | null; reviewerName: string | null;
+};
 type AdminViewMode = 'admin' | 'student';
 
 function AdminViewSwitch({
@@ -123,7 +133,9 @@ export default function UsersPage() {
   const [piscine, setPiscine] = useState<PiscineControl | null>(null);
   const [poolDays, setPoolDays] = useState('');
   const [allPoolDays, setAllPoolDays] = useState('');
+  const [allPoolPoints, setAllPoolPoints] = useState('');
   const [dayChanges, setDayChanges] = useState<Record<string, string>>({});
+  const [pointChanges, setPointChanges] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -137,6 +149,8 @@ export default function UsersPage() {
   const [poolOperation, setPoolOperation] = useState<string | null>(null);
   const [activity, setActivity] = useState<AdminActivity[]>([]);
   const [reopening, setReopening] = useState<string | null>(null);
+  const [evaluationLogs, setEvaluationLogs] = useState<EvaluationLogItem[]>([]);
+  const [evaluationLogUser, setEvaluationLogUser] = useState('all');
 
   const loadAdminData = useCallback(async () => {
     const response = await fetch('/api/users', {
@@ -152,6 +166,7 @@ export default function UsersPage() {
       users: UserItem[];
       piscine: PiscineControl | null;
       evaluationSessions: EvaluationSessionItem[];
+      evaluationLogs: EvaluationLogItem[];
       activity: AdminActivity[];
       error?: string;
     };
@@ -161,6 +176,7 @@ export default function UsersPage() {
     setUsers(result.users);
     setPiscine(result.piscine);
     setEvaluationSessions(result.evaluationSessions ?? []);
+    setEvaluationLogs(result.evaluationLogs ?? []);
     setActivity(result.activity ?? []);
   }, [router]);
 
@@ -207,7 +223,7 @@ export default function UsersPage() {
     }
     const count = piscine?.poolStudentCount ?? 0;
     if (!window.confirm(
-      `Havuz ${durationDays} gün için başlatılacak. ${count} havuz öğrencisinin tüm havuz projeleri, teslimleri ve notları kalıcı olarak silinecek. Common Core öğrencileri etkilenmeyecek. Devam edilsin mi?`,
+      `Havuz ${durationDays} gün için başlatılacak. ${count} havuz öğrencisinin mevcut projeleri, teslimleri, notları ve değerlendirmeleri korunacak. Yalnızca yeni havuz süresi başlatılacak. Devam edilsin mi?`,
     )) return;
     const confirmation = window.prompt(
       'Bu işlem geri alınamaz. Onaylamak için HAVUZU BAŞLAT yaz:',
@@ -230,7 +246,7 @@ export default function UsersPage() {
       );
       await loadAdminData();
       setMessage(
-        `Havuz ${durationDays} gün için başlatıldı. ${result.affectedUsers} havuz öğrencisinin eski havuz ilerlemesi temizlendi.`,
+        `Havuz ${durationDays} gün için başlatıldı. ${result.affectedUsers} öğrencinin mevcut verileri korundu.`,
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Havuz başlatılamadı.');
@@ -330,6 +346,80 @@ export default function UsersPage() {
     } finally {
       setPoolOperation(null);
     }
+  }
+
+  async function changeEvaluationPoints(user?: UserItem) {
+    if (poolOperation) return;
+    const raw = user ? pointChanges[user.id] : allPoolPoints;
+    const delta = Number(raw);
+    if (!Number.isInteger(delta) || delta === 0 || delta < -100 || delta > 100) {
+      setError('Ev.P değişikliği -100 ile 100 arasında, sıfırdan farklı bir tam sayı olmalı.');
+      return;
+    }
+    const signed = delta > 0 ? `+${delta}` : String(delta);
+    const target = user ? `${user.displayName} (@${user.username})` : `${piscine?.poolStudentCount ?? 0} güncel havuz öğrencisi`;
+    if (!window.confirm(`${target} için Ev.P ${signed} değiştirilsin mi? Bakiye -5 ile 100 arasında kalır.`)) return;
+    const operation = user ? `points:${user.id}` : 'all-points';
+    setPoolOperation(operation);
+    setError('');
+    setMessage('');
+    try {
+      const result = await requestJson<{ affectedUsers: number; evaluationPoints: number | null }>(
+        '/api/admin/evaluation-points', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operationId: crypto.randomUUID(),
+            targetScope: user ? 'user' : 'piscine',
+            userId: user?.id,
+            delta,
+            confirmation: user ? undefined : 'TÜM HAVUZA EV.P UYGULA',
+          }),
+        },
+      );
+      if (user) {
+        setPointChanges((current) => ({ ...current, [user.id]: '' }));
+        setUsers((current) => current.map((item) => item.id === user.id
+          ? { ...item, evaluationPoints: result.evaluationPoints ?? item.evaluationPoints }
+          : item));
+        setMessage(`${user.displayName} için Ev.P ${signed} uygulandı. Yeni bakiye: ${result.evaluationPoints}.`);
+      } else {
+        setAllPoolPoints('');
+        await loadAdminData();
+        setMessage(`${result.affectedUsers} havuz öğrencisine Ev.P ${signed} uygulandı.`);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Ev.P değişikliği uygulanamadı.');
+    } finally { setPoolOperation(null); }
+  }
+
+  async function resetPiscineData(kind: 'projects' | 'evaluations') {
+    if (poolOperation) return;
+    const projects = kind === 'projects';
+    const confirmation = projects
+      ? 'TÜM HAVUZ PROJELERİNİ SİL'
+      : 'TÜM HAVUZ DEĞERLENDİRMELERİNİ SİL';
+    const explanation = projects
+      ? 'Tüm havuz öğrencilerinin proje kayıtları, ilerlemeleri, teslimleri, notları ve bunlara bağlı değerlendirmeleri kalıcı olarak silinecek.'
+      : 'Tüm havuz öğrencilerinin değerlendirme çağrıları, akran formları ve değerlendirme logları silinecek. Otomatik proje teslimleri korunacak.';
+    if (!window.confirm(`${explanation} Common Core verileri etkilenmeyecek. Devam edilsin mi?`)) return;
+    if (window.prompt(`Bu işlem geri alınamaz. Onaylamak için ${confirmation} yaz:`) !== confirmation) {
+      setError('Silme işlemi yapılmadı; doğrulama metni eşleşmedi.');
+      return;
+    }
+    setPoolOperation(`reset-${kind}`);
+    setError('');
+    setMessage('');
+    try {
+      await requestJson('/api/admin/piscine', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: projects ? 'reset_projects' : 'reset_evaluations', confirmation }),
+      });
+      await loadAdminData();
+      setMessage(projects ? 'Tüm havuz proje verileri temizlendi.' : 'Tüm havuz değerlendirme verileri temizlendi.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Havuz verileri temizlenemedi.');
+    } finally { setPoolOperation(null); }
   }
 
   async function changeViewMode(mode: AdminViewMode) {
@@ -439,7 +529,7 @@ export default function UsersPage() {
     setError('');
     setMessage('');
     try {
-      await requestJson(
+      const result = await requestJson<{ role: UserItem['role'] }>(
         `/api/users/${encodeURIComponent(user.id)}/profile-badge`,
         {
           method: 'PATCH',
@@ -452,15 +542,17 @@ export default function UsersPage() {
           item.id === user.id
             ? {
                 ...item,
-                [badge === 'staff' ? 'profileStaff' : 'profileAdmin']: enabled,
+                role: result.role,
+                profileStaff: badge === 'staff' ? enabled : false,
+                profileAdmin: badge === 'admin' ? enabled : false,
               }
             : item,
         ),
       );
       setMessage(
         enabled
-          ? `${user.displayName} profiline ${badge.toUpperCase()} etiketi eklendi.`
-          : `${user.displayName} profilindeki ${badge.toUpperCase()} etiketi kaldırıldı.`,
+          ? `${user.displayName} gerçek ${badge.toUpperCase()} rolüne atandı.`
+          : `${user.displayName} öğrenci rolüne döndürüldü.`,
       );
     } catch (reason) {
       setError(
@@ -635,6 +727,28 @@ export default function UsersPage() {
                   {poolOperation === 'all-days' ? <Spinner /> : <ListPlus />}
                   Tüm havuza uygula
                 </Button>
+                <label className="piscine-all-points-field">
+                  <span>Tüm havuza Ev.P ekle / sil</span>
+                  <input
+                    disabled={!piscine?.active || Boolean(piscine?.resultsPublishedAt)}
+                    inputMode="numeric"
+                    max="100"
+                    min="-100"
+                    onChange={(event) => setAllPoolPoints(event.target.value)}
+                    placeholder="+5 veya -2"
+                    step="1"
+                    type="number"
+                    value={allPoolPoints}
+                  />
+                </label>
+                <Button
+                  disabled={poolOperation !== null || !piscine?.active || Boolean(piscine?.resultsPublishedAt)}
+                  onClick={() => changeEvaluationPoints()}
+                  variant="outline"
+                >
+                  {poolOperation === 'all-points' ? <Spinner /> : <Coins />}
+                  Ev.P uygula
+                </Button>
                 {(piscine?.ended || piscine?.resultsPublishedAt) ? (
                   <Link className="piscine-results-link" href="/results">
                     <Trophy />
@@ -642,10 +756,18 @@ export default function UsersPage() {
                   </Link>
                 ) : null}
               </div>
+              <div className="piscine-destructive-actions">
+                <span><ShieldAlert /><b>Havuza özel veri temizleme</b><small>Havuzu başlatmak artık hiçbir proje veya değerlendirmeyi silmez.</small></span>
+                <Button disabled={poolOperation !== null} onClick={() => resetPiscineData('evaluations')} variant="outline">
+                  {poolOperation === 'reset-evaluations' ? <Spinner /> : <Trash2 />} Tüm değerlendirmeleri sil
+                </Button>
+                <Button className="danger" disabled={poolOperation !== null} onClick={() => resetPiscineData('projects')} variant="outline">
+                  {poolOperation === 'reset-projects' ? <Spinner /> : <Trash2 />} Tüm projeleri sil
+                </Button>
+              </div>
               <p>
-                Yeni havuz başlatmak yalnızca havuz öğrencilerinin proje
-                kayıtlarını, teslimlerini, değerlendirmelerini ve notlarını
-                temizler. Common Core verileri korunur.
+                Yeni havuz başlatmak yalnızca süreyi ve güncel katılımcıları yeniler.
+                Proje veya değerlendirme silmek için yukarıdaki ayrı, doğrulama metinli işlemleri kullan.
               </p>
             </div>
           </section>
@@ -684,7 +806,7 @@ export default function UsersPage() {
                         ) : null}
                       </strong>
                       <span>@{user.username}</span>
-                      <small>
+                       <small>
                         {user.piscineComplete
                           ? 'C Havuzu tamamlandı'
                           : 'C Havuzu devam ediyor'}{' '}
@@ -692,7 +814,8 @@ export default function UsersPage() {
                         {user.cursusAccess
                           ? 'Common Core açık'
                           : 'Common Core kilitli'}
-                      </small>
+                       </small>
+                       <small className="user-evaluation-points">Ev.P {user.evaluationPoints} / 100</small>
                       {!user.cursusAccess ? (
                         <small
                           className={`user-piscine-time${user.piscineTimer.expired ? ' expired' : ''}`}
@@ -706,8 +829,8 @@ export default function UsersPage() {
                       ) : null}
                     </div>
                     <Badge variant="outline">
-                      {user.role === 'owner' ? <ShieldCheck /> : <UserRound />}
-                      {user.role === 'owner' ? 'Yönetici' : 'Öğrenci'}
+                      {user.role === 'owner' ? <ShieldCheck /> : user.role === 'staff' ? <BadgeCheck /> : <UserRound />}
+                      {user.role === 'owner' ? 'Yönetici' : user.role === 'staff' ? 'Staff' : 'Öğrenci'}
                     </Badge>
                     <div className="user-admin-actions">
                       <Link
@@ -756,8 +879,8 @@ export default function UsersPage() {
                           <BadgeCheck />
                         )}
                         {user.profileStaff
-                          ? 'STAFF etiketini kaldır'
-                          : 'STAFF olarak ata'}
+                          ? 'STAFF rolünü kaldır'
+                          : 'STAFF rolü ver'}
                       </Button>
                       <Button
                         className={`profile-badge-action admin${user.profileAdmin ? ' active' : ''}`}
@@ -771,8 +894,8 @@ export default function UsersPage() {
                           <ShieldAlert />
                         )}
                         {user.profileAdmin
-                          ? 'ADMIN etiketini kaldır'
-                          : 'ADMIN etiketi ver'}
+                          ? 'ADMIN rolünü kaldır'
+                          : 'ADMIN rolü ver'}
                       </Button>
                       {!user.cursusAccess ? (
                         <div className="piscine-day-control">
@@ -801,6 +924,25 @@ export default function UsersPage() {
                           </Button>
                         </div>
                       ) : null}
+                      <div className="evaluation-point-control">
+                        <label htmlFor={`evaluation-points-${user.id}`}>Ev.P ekle / sil</label>
+                        <input
+                          id={`evaluation-points-${user.id}`}
+                          type="number"
+                          min="-100"
+                          max="100"
+                          step="1"
+                          placeholder="+5 / -2"
+                          disabled={poolOperation !== null}
+                          value={pointChanges[user.id] ?? ''}
+                          onChange={(event) => setPointChanges((current) => ({
+                            ...current, [user.id]: event.target.value,
+                          }))}
+                        />
+                        <Button disabled={poolOperation !== null} onClick={() => changeEvaluationPoints(user)} variant="outline">
+                          {poolOperation === `points:${user.id}` ? <Spinner /> : <Coins />} Uygula
+                        </Button>
+                      </div>
                     </div>
                   </article>
                 ))
@@ -924,7 +1066,7 @@ export default function UsersPage() {
             </details>
             <div className="admin-evaluation-sessions">
               <h2>Değerlendirme oturumları</h2>
-              <p>Aynı anda en fazla 2 bekleyen görev. 24 saat içinde not verilmeyen görevler yeniden açılır.</p>
+              <p>Aynı anda en fazla 2 bekleyen görev. 6 saat içinde iki tarafça tamamlanmayan oturum iptal edilir; proje sahibi yeniden açar.</p>
               {!evaluationSessions.length ? (
                 <p>Henüz değerlendirme oturumu yok.</p>
               ) : (
@@ -962,6 +1104,43 @@ export default function UsersPage() {
                 ))
               )}
             </div>
+            <section className="admin-evaluation-logs" aria-label="Evaluation logs">
+              <header>
+                <span><ClipboardCheck /><b>Evaluation logs</b><small>Üstlenme, iptal, süre aşımı ve tamamlanma geçmişi</small></span>
+                <label>
+                  <span>Kullanıcıya göre filtrele</span>
+                  <select value={evaluationLogUser} onChange={(event) => setEvaluationLogUser(event.target.value)}>
+                    <option value="all">Tüm kullanıcılar</option>
+                    {users.map((item) => <option key={item.id} value={item.id}>{item.displayName} · @{item.username}</option>)}
+                  </select>
+                </label>
+              </header>
+              <div>
+                {evaluationLogs.filter((item) => evaluationLogUser === 'all' || item.ownerId === evaluationLogUser || item.reviewerId === evaluationLogUser).map((item) => {
+                  const cancelled = ['cancelled_by_reviewer', 'cancelled_by_owner', 'cancelled_by_admin', 'expired'].includes(item.eventType);
+                  const actor = ['admin_reopened', 'cancelled_by_admin'].includes(item.eventType)
+                    ? 'Yönetici'
+                    : item.eventType === 'cancelled_by_owner' ? `@${item.ownerUsername}`
+                    : item.reviewerUsername ? `@${item.reviewerUsername}` : `@${item.ownerUsername}`;
+                  const action = ({
+                    opened: 'projeyi değerlendirmeye açtı',
+                    claimed: `@${item.ownerUsername} kullanıcısının projesini üstlendi`,
+                    cancelled_by_reviewer: 'üstlendiği değerlendirmeyi bıraktı',
+                    cancelled_by_owner: 'projeden çıkarak açık değerlendirmeyi kapattı',
+                    cancelled_by_admin: 'değerlendirmeyi yönetici kararıyla kapattı',
+                    expired: 'süre aşımı nedeniyle değerlendirmeyi kapattı',
+                    completed: `@${item.ownerUsername} kullanıcısının değerlendirmesini tamamladı`,
+                    reopened: 'değerlendirme çağrısını yeniden açtı',
+                    admin_reopened: 'yönetici tarafından yeniden açıldı',
+                  })[item.eventType];
+                  return <article className={cancelled ? 'cancelled' : item.eventType} key={item.id}>
+                    <span><strong>{actor} · {action}</strong><small>{item.title} · {item.detail}</small></span>
+                    <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString('tr-TR')}</time>
+                  </article>;
+                })}
+                {!evaluationLogs.some((item) => evaluationLogUser === 'all' || item.ownerId === evaluationLogUser || item.reviewerId === evaluationLogUser) ? <p>Bu filtrede evaluation kaydı yok.</p> : null}
+              </div>
+            </section>
             <details className="admin-activity">
               <summary>Yönetici işlem geçmişi <span>Son {activity.length} işlem</span></summary>
               {activity.length ? activity.map((item) => (

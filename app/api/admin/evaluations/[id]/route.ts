@@ -40,6 +40,17 @@ export async function PATCH(request: Request, context: Context) {
       WHERE status IN ('open','claimed') AND evaluation_id IN (
         SELECT id FROM evaluations WHERE user_id=? AND scope=? AND item_id=?
       )`).bind(now, evaluation.user_id, evaluation.scope, evaluation.item_id),
+    db.prepare(`INSERT INTO evaluation_activity
+      (id,request_id,evaluation_id,owner_id,reviewer_id,event_type,detail,created_at)
+      SELECT lower(hex(randomblob(16))),q.id,q.evaluation_id,q.owner_id,q.reviewer_id,
+        'cancelled_by_admin',?,?
+      FROM evaluation_requests q JOIN evaluations e ON e.id=q.evaluation_id
+      WHERE q.owner_id=? AND q.status='cancelled' AND q.completed_at=?
+        AND e.scope=? AND e.item_id=?
+        AND NOT EXISTS(SELECT 1 FROM evaluation_activity a
+          WHERE a.request_id=q.id AND a.event_type='cancelled_by_admin' AND a.created_at=?)`)
+      .bind(`Yönetici kararı: ${body.reason.trim()}`, now, evaluation.user_id, now,
+        evaluation.scope, evaluation.item_id, now),
     db.prepare(`INSERT INTO progress(user_id,scope,item_id,status,completed,current_exercise,updated_at)
       VALUES (?,?,?,'revision',0,?,?) ON CONFLICT(user_id,scope,item_id) DO UPDATE SET
       status='revision',completed=0,current_exercise=excluded.current_exercise,updated_at=excluded.updated_at`)

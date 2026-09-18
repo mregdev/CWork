@@ -29,7 +29,7 @@ type Student = {
   id: string;
   username: string;
   displayName: string;
-  role: 'owner' | 'member';
+  role: 'owner' | 'staff' | 'member';
   createdAt: string;
   evaluationPoints: number;
   piscineComplete: boolean;

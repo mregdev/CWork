@@ -3,6 +3,7 @@ import { getDb } from '@/lib/server/db';
 import { jsonError, readJson } from '@/lib/server/responses';
 import { readPiscineCycleState } from '@/lib/server/piscine-clock';
 import { adminActivity } from '@/lib/server/admin-activity';
+import { resumedDeadline } from '@/lib/server/evaluation-lifecycle';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,7 @@ export async function POST(request: Request) {
 
   const db = getDb();
   const now = new Date();
+  const poolIds = `SELECT id FROM users WHERE ${POOL_STUDENT}`;
   if (body.action === 'stop') {
     if (body.confirmation !== 'HAVUZU DURDUR')
       return jsonError('Havuzu durdurma onayı eksik.', 400);
@@ -45,6 +47,58 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, active: false });
   }
 
+  if (body.action === 'reset_projects') {
+    if (body.confirmation !== 'TÜM HAVUZ PROJELERİNİ SİL')
+      return jsonError('Havuz projelerini silme onayı eksik.', 400);
+    const counts = await db.prepare(`SELECT
+      (SELECT COUNT(*) FROM project_enrollments WHERE scope='piscine' AND user_id IN (${poolIds})) AS enrollments,
+      (SELECT COUNT(*) FROM evaluations WHERE scope='piscine' AND user_id IN (${poolIds})) AS evaluations,
+      (SELECT COUNT(*) FROM progress WHERE scope='piscine' AND user_id IN (${poolIds})) AS progress`)
+      .first<{ enrollments: number; evaluations: number; progress: number }>();
+    const detail = `${Number(counts?.enrollments ?? 0)} kayıt, ${Number(counts?.evaluations ?? 0)} teslim/değerlendirme ve ${Number(counts?.progress ?? 0)} ilerleme kaydı silindi.`;
+    await db.batch([
+      db.prepare(`DELETE FROM evaluation_locks WHERE user_id IN (${poolIds})`),
+      db.prepare(`DELETE FROM project_enrollments WHERE scope='piscine' AND user_id IN (${poolIds})`),
+      db.prepare(`DELETE FROM evaluations WHERE scope='piscine' AND user_id IN (${poolIds})`),
+      db.prepare(`DELETE FROM progress WHERE scope='piscine' AND user_id IN (${poolIds})`),
+      db.prepare(`DELETE FROM piscine_results WHERE user_id IN (${poolIds})`),
+      adminActivity(admin.id, 'pool_projects_reset', null, detail),
+    ]);
+    return Response.json({ ok: true, ...counts });
+  }
+
+  if (body.action === 'reset_evaluations') {
+    if (body.confirmation !== 'TÜM HAVUZ DEĞERLENDİRMELERİNİ SİL')
+      return jsonError('Havuz değerlendirmelerini silme onayı eksik.', 400);
+    const resumedAt = now.toISOString();
+    const paused = await db.prepare(`SELECT r.user_id AS userId,r.item_id AS itemId,
+      r.deadline_at AS deadlineAt,r.evaluation_paused_at AS pausedAt
+      FROM project_enrollments r WHERE r.scope='piscine' AND r.evaluation_paused_at IS NOT NULL
+        AND r.user_id IN (${poolIds})`)
+      .all<{ userId: string; itemId: string; deadlineAt: string | null; pausedAt: string }>();
+    const counts = await db.prepare(`SELECT
+      (SELECT COUNT(*) FROM evaluation_requests q JOIN evaluations e ON e.id=q.evaluation_id
+        WHERE e.scope='piscine' AND e.user_id IN (${poolIds})) AS requests,
+      (SELECT COUNT(*) FROM peer_reviews p JOIN evaluations e ON e.id=p.evaluation_id
+        WHERE e.scope='piscine' AND e.user_id IN (${poolIds})) AS reviews`)
+      .first<{ requests: number; reviews: number }>();
+    const statements: D1PreparedStatement[] = paused.results.map((row) =>
+      db.prepare(`UPDATE project_enrollments SET deadline_at=?,evaluation_paused_at=NULL
+        WHERE user_id=? AND scope='piscine' AND item_id=? AND evaluation_paused_at=?`)
+        .bind(resumedDeadline(row.deadlineAt, row.pausedAt, resumedAt), row.userId, row.itemId, row.pausedAt));
+    statements.push(
+      db.prepare(`DELETE FROM evaluation_requests WHERE evaluation_id IN (
+        SELECT id FROM evaluations WHERE scope='piscine' AND user_id IN (${poolIds}))`),
+      db.prepare(`DELETE FROM peer_reviews WHERE evaluation_id IN (
+        SELECT id FROM evaluations WHERE scope='piscine' AND user_id IN (${poolIds}))`),
+      db.prepare(`UPDATE users SET evaluation_points=10 WHERE id IN (${poolIds})`),
+      adminActivity(admin.id, 'pool_evaluations_reset', null,
+        `${Number(counts?.requests ?? 0)} çağrı ve ${Number(counts?.reviews ?? 0)} akran değerlendirmesi silindi; otomatik teslimler korundu ve havuzdaki Ev.P bakiyeleri 10 yapıldı.`),
+    );
+    await db.batch(statements);
+    return Response.json({ ok: true, ...counts });
+  }
+
   if (body.action !== 'start') return jsonError('Bilinmeyen havuz işlemi.', 400);
   if (body.confirmation !== 'HAVUZU BAŞLAT')
     return jsonError('Havuzu başlatma onayı eksik.', 400);
@@ -56,27 +110,16 @@ export async function POST(request: Request) {
     .prepare(`SELECT COUNT(*) AS count FROM users WHERE ${POOL_STUDENT}`)
     .first<{ count: number }>();
   const endsAt = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
-  const poolIds = `SELECT id FROM users WHERE ${POOL_STUDENT}`;
 
   await db.batch([
-    adminActivity(admin.id, 'pool_started', null, `${durationDays} günlük havuz başlatıldı; ${Number(affected?.count ?? 0)} öğrencinin havuz ilerlemesi sıfırlandı.`),
-    db.prepare('DELETE FROM piscine_results'),
-    db.prepare('DELETE FROM piscine_cycle_members'),
-    db.prepare(`DELETE FROM evaluation_locks WHERE user_id IN (${poolIds})`),
-    db.prepare(
-      `DELETE FROM project_enrollments WHERE scope = 'piscine' AND user_id IN (${poolIds})`,
-    ),
-    db.prepare(
-      `DELETE FROM evaluations WHERE scope = 'piscine' AND user_id IN (${poolIds})`,
-    ),
-    db.prepare(
-      `DELETE FROM progress WHERE scope = 'piscine' AND user_id IN (${poolIds})`,
-    ),
-    db.prepare(
-      `DELETE FROM piscine_time_adjustments WHERE user_id IN (${poolIds})`,
-    ),
+    adminActivity(admin.id, 'pool_started', null, `${durationDays} günlük havuz başlatıldı; ${Number(affected?.count ?? 0)} öğrencinin mevcut proje ve değerlendirme verileri korundu.`),
     db.prepare(`INSERT INTO piscine_cycle_members (user_id, joined_at)
-      SELECT id, ? FROM users WHERE ${POOL_STUDENT}`).bind(now.toISOString()),
+      SELECT id, ? FROM users WHERE ${POOL_STUDENT}
+      ON CONFLICT(user_id) DO UPDATE SET joined_at=excluded.joined_at`).bind(now.toISOString()),
+    db.prepare(`INSERT INTO piscine_time_adjustments(user_id,extra_days,updated_at,updated_by)
+      SELECT id,0,?,? FROM users WHERE ${POOL_STUDENT}
+      ON CONFLICT(user_id) DO UPDATE SET extra_days=0,updated_at=excluded.updated_at,
+        updated_by=excluded.updated_by`).bind(now.toISOString(), admin.id),
     db
       .prepare(`UPDATE piscine_clock SET active = 1, started_at = ?, ends_at = ?,
         duration_days = ?, results_published_at = NULL,
@@ -127,22 +170,29 @@ export async function PATCH(request: Request) {
     return jsonError('Yayımlanmış bir havuzun süresi değiştirilemez. Yeni tur başlatabilirsin.', 409);
   const invalid = await db.prepare(`SELECT COUNT(*) AS count
     FROM piscine_cycle_members m
+    JOIN piscine_clock c ON c.id=1
     LEFT JOIN piscine_time_adjustments a ON a.user_id=m.user_id
-    WHERE COALESCE(a.extra_days,0) + ? NOT BETWEEN -3650 AND 3650`)
+    WHERE c.started_at IS NOT NULL AND m.joined_at>=c.started_at
+      AND COALESCE(a.extra_days,0) + ? NOT BETWEEN -3650 AND 3650`)
     .bind(deltaDays).first<{ count: number }>();
   if (Number(invalid?.count ?? 0) > 0)
     return jsonError('En az bir öğrencinin toplam gün farkı izin verilen aralığı aşıyor.', 409);
   const now = new Date().toISOString();
   const [result] = await db.batch([
     db.prepare(`INSERT INTO piscine_time_adjustments (
-        user_id, extra_days, updated_at, updated_by
-      ) SELECT user_id, ?, ?, ? FROM piscine_cycle_members WHERE 1
+      user_id, extra_days, updated_at, updated_by
+      ) SELECT m.user_id, ?, ?, ? FROM piscine_cycle_members m
+      JOIN piscine_clock c ON c.id=1
+      WHERE c.started_at IS NOT NULL AND m.joined_at>=c.started_at
       ON CONFLICT(user_id) DO UPDATE SET
         extra_days = piscine_time_adjustments.extra_days + excluded.extra_days,
         updated_at = excluded.updated_at,
         updated_by = excluded.updated_by`)
       .bind(deltaDays, now, admin.id),
-    db.prepare('DELETE FROM piscine_results'),
+    db.prepare(`DELETE FROM piscine_results WHERE user_id IN (
+      SELECT m.user_id FROM piscine_cycle_members m JOIN piscine_clock c ON c.id=1
+      WHERE c.started_at IS NOT NULL AND m.joined_at>=c.started_at)
+      AND decided_at>=(SELECT joined_at FROM piscine_cycle_members m WHERE m.user_id=piscine_results.user_id)`),
     adminActivity(admin.id, 'pool_days', null, `Tüm havuz öğrencilerinin süresi ${deltaDays > 0 ? '+' : ''}${deltaDays} gün değiştirildi.`),
   ]);
   return Response.json({ ok: true, affectedUsers: Number(result.meta.changes ?? 0), deltaDays });

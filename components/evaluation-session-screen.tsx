@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check, ChevronDown, Clock3, ExternalLink, Eye, GitBranch, LockKeyhole, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Clock3, ExternalLink, Eye, GitBranch, LockKeyhole, MessageSquare, X } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { MemberAvatar } from '@/components/member-avatar';
 import { EvaluationCriterionRow } from '@/components/evaluation-criterion-row';
@@ -15,13 +15,16 @@ import type { PeerReview } from '@/lib/profile-types';
 
 export type SessionData = {
   viewerId: string;
-  viewerRole: 'owner' | 'member';
+  viewerRole: 'owner' | 'staff' | 'member';
   piscineReadOnly: boolean;
   session: {
     id: string; status: 'claimed' | 'completed' | 'cancelled'; evaluationId: string;
     ownerId: string; reviewerId: string; username: string; displayName: string;
     reviewerUsername: string; reviewerName: string; scope: 'piscine' | 'cursus';
+    reviewerRole: 'owner' | 'staff' | 'member';
+    claimedViaStaffPanel: boolean;
     itemId: string; title: string; createdAt: string; claimedAt: string | null;
+    leaseExpiresAt: string | null;
     completedAt: string | null; repositoryUrl: string | null; commitSha: string | null;
     automatedScore: number | null; finalScore: number | null;
     finalOutcome: 'passed' | 'revision' | null;
@@ -53,6 +56,8 @@ export function EvaluationSessionScreen({
   const [data, setData] = useState<SessionData | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const reload = useCallback(() => {
     setRevision((value) => value + 1);
     onUpdated?.();
@@ -91,6 +96,48 @@ export function EvaluationSessionScreen({
       completed,
     });
   }, [data, onSummary]);
+  const leaseExpiresAt = data?.session.leaseExpiresAt
+    ? Date.parse(data.session.leaseExpiresAt)
+    : 0;
+  const leaseRemaining = Number.isFinite(leaseExpiresAt)
+    ? Math.max(0, Math.ceil((leaseExpiresAt - clockNow) / 1000))
+    : 0;
+  useEffect(() => {
+    if (!data || data.session.status !== 'claimed' || !leaseRemaining) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [data, leaseRemaining]);
+  useEffect(() => {
+    if (!data?.session.leaseExpiresAt || data.session.status !== 'claimed' || leaseRemaining) return;
+    if (embedded) onUpdated?.();
+    else window.location.assign('/evaluations');
+  }, [data, embedded, leaseRemaining, onUpdated]);
+
+  async function cancelEvaluation() {
+    if (!data || busy || data.review.status !== 'pending') return;
+    if (!window.confirm('Bu değerlendirmeyi bırakmak istediğine emin misin? Puan yaptırımı uygulanmayacak; proje sahibi çağrıyı yeniden açacak.')) return;
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson(`/api/evaluation-requests/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel' }),
+      });
+      if (embedded) onUpdated?.();
+      else window.location.assign('/evaluations');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Değerlendirme bırakılamadı.');
+      setBusy(false);
+    }
+  }
+
+  function leaseLabel(seconds: number) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const remainder = seconds % 60;
+    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${remainder.toString().padStart(2, '0')}`;
+  }
 
   if (!data) {
     const state = <main className={`evaluation-session-state${embedded ? ' embedded' : ''}`}>
@@ -101,7 +148,7 @@ export function EvaluationSessionScreen({
     return embedded ? state : <AppShell>{state}</AppShell>;
   }
 
-  const adminReadOnly = data.viewerRole === 'owner';
+  const adminReadOnly = data.viewerRole === 'owner' && data.viewerId !== data.session.reviewerId;
   const reviewer = !adminReadOnly && data.viewerId === data.session.reviewerId;
   const reviewSubmitted = data.review.status === 'completed';
   const conversationCompleted = reviewSubmitted &&
@@ -125,6 +172,11 @@ export function EvaluationSessionScreen({
         </header>}
         {adminReadOnly ? <output className="admin-readonly-notice"><Eye aria-hidden="true" /> Bu oturumu yönetici olarak salt okunur görüntülüyorsun; puan, kutu ve yorum değiştirilemez.</output> : null}
         {!adminReadOnly && data.piscineReadOnly ? <output className="piscine-readonly-notice"><Clock3 /><span><strong>Havuz süren tamamlandı.</strong> Bu değerlendirme artık salt okunur.</span></output> : null}
+        {!conversationCompleted && data.session.status === 'claimed' ? <div className="evaluation-lease-bar">
+          <span><Clock3 /><b>{leaseLabel(leaseRemaining)}</b><small>Değerlendirmeyi iki tarafın da tamamlaması için kalan süre</small></span>
+          {reviewer && !reviewSubmitted && !data.piscineReadOnly ? <Button variant="outline" disabled={busy} onClick={cancelEvaluation}>{busy ? <Spinner /> : <X />} Değerlendirmeyi bırak</Button> : null}
+        </div> : null}
+        {error ? <p className="evaluation-action-error" role="alert">{error}</p> : null}
         <div className="evaluation-intra-layout">
           {!embedded ? <aside className="evaluation-project-summary">
             <div className={`evaluation-result-tile ${data.session.finalOutcome ?? 'waiting'}`}>
@@ -150,7 +202,7 @@ export function EvaluationSessionScreen({
                 </Link>
                 <Link href={`/profiles/${encodeURIComponent(data.session.reviewerUsername)}`} className="evaluation-person">
                   <MemberAvatar id={data.session.reviewerId} name={data.session.reviewerName} />
-                  <span><small>DEĞERLENDİREN</small><strong>{data.session.reviewerName}</strong><em>@{data.session.reviewerUsername}</em></span>
+                  <span><small>DEĞERLENDİREN{data.session.reviewerRole === 'owner' ? ' · YÖNETİCİ' : data.session.reviewerRole === 'staff' ? ' · STAFF' : ''}</small><strong>{data.session.reviewerName}</strong><em>@{data.session.reviewerUsername}</em></span>
                 </Link>
               </div>
             </section>

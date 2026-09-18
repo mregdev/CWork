@@ -17,15 +17,19 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const body = await smallJson(request);
     const row = await getDb().prepare(`SELECT r.evaluation_id, r.reviewer_id, r.status, r.rubric_json, r.feedback_at, r.score,
       e.user_id, e.scope, q.status AS request_status, a.action AS moderation_action
+      ,q.id AS request_id,q.claimed_via_staff_panel
       FROM peer_reviews r JOIN evaluations e ON e.id = r.evaluation_id
       LEFT JOIN evaluation_requests q ON q.evaluation_id=r.evaluation_id AND q.reviewer_id=r.reviewer_id
       LEFT JOIN evaluation_admin_actions a ON a.evaluation_id=r.evaluation_id
       WHERE r.id = ?`)
       .bind(id).first<{ evaluation_id: string; reviewer_id: string; user_id: string; scope: string;
         status: string; rubric_json: string; feedback_at: string | null; score: number | null;
-        request_status: string | null; moderation_action: string | null }>();
+        request_status: string | null; moderation_action: string | null; request_id: string | null;
+        claimed_via_staff_panel: number | boolean | null }>();
     if (!row) throw new ProfileError('Değerlendirme bulunamadı.', 404);
-    if (row.scope === 'piscine') {
+    const privilegedReviewer = Boolean(row.claimed_via_staff_panel) &&
+      row.reviewer_id === user.id && (user.role === 'owner' || user.role === 'staff');
+    if (row.scope === 'piscine' && !privilegedReviewer) {
       try { await ensurePiscineWriteAccess(user.id); }
       catch (error) {
         if (error instanceof PiscineReadOnlyError) throw new ProfileError(error.message, 409);
@@ -76,10 +80,34 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       const finalize = row.scope === 'piscine' && ['53-peer-v2', '53-peer-v3'].includes(rubric.version) && row.score !== null
         ? await decisionStatements(row.evaluation_id, id, row.score, true)
         : [];
-      if (row.scope === 'piscine') finalize.push(getDb().prepare(`UPDATE evaluation_requests SET status='completed',completed_at=?
-        WHERE evaluation_id=? AND reviewer_id=? AND status='claimed'
-          AND EXISTS(SELECT 1 FROM peer_reviews r WHERE r.id=? AND r.feedback_at IS NOT NULL)`)
-        .bind(now, row.evaluation_id, row.reviewer_id, id));
+      if (row.scope === 'piscine' && row.request_id) {
+        finalize.push(
+          getDb().prepare(`UPDATE evaluation_requests SET status='completed',completed_at=?
+            WHERE id=? AND evaluation_id=? AND reviewer_id=? AND status='claimed'
+              AND EXISTS(SELECT 1 FROM peer_reviews r WHERE r.id=? AND r.feedback_at IS NOT NULL)`)
+            .bind(now, row.request_id, row.evaluation_id, row.reviewer_id, id),
+          getDb().prepare(`INSERT INTO evaluation_activity
+            (id,request_id,evaluation_id,owner_id,reviewer_id,event_type,detail,created_at)
+            SELECT ?,q.id,q.evaluation_id,q.owner_id,q.reviewer_id,'completed',
+              'Değerlendirme iki tarafın mesajıyla tamamlandı.',?
+            FROM evaluation_requests q WHERE q.id=? AND q.status='completed'
+              AND NOT EXISTS(SELECT 1 FROM evaluation_activity a
+                WHERE a.request_id=q.id AND a.event_type='completed')`)
+            .bind(crypto.randomUUID(), now, row.request_id),
+          getDb().prepare(`INSERT OR IGNORE INTO evaluation_point_transactions
+            (id,request_id,user_id,delta,reason,created_at)
+            SELECT ?,q.id,q.reviewer_id,1,'review_completed',?
+            FROM evaluation_requests q JOIN users reviewer ON reviewer.id=q.reviewer_id
+            WHERE q.id=? AND q.status='completed' AND q.reviewer_point_eligible=1
+              AND reviewer.role!='owner' AND reviewer.profile_admin=0 AND reviewer.profile_staff=0`)
+            .bind(`${row.request_id}:reviewer`, now, row.request_id),
+          getDb().prepare(`INSERT OR IGNORE INTO evaluation_point_transactions
+            (id,request_id,user_id,delta,reason,created_at)
+            SELECT ?,q.id,q.owner_id,-1,'project_evaluated',?
+            FROM evaluation_requests q WHERE q.id=? AND q.status='completed'`)
+            .bind(`${row.request_id}:owner`, now, row.request_id),
+        );
+      }
       const [result] = await getDb().batch([update, ...finalize]);
       if (!result.meta.changes) throw new ProfileError('Geri bildirim zaten kaydedilmiş. Sayfayı yenile.', 409);
       return { ok: true };

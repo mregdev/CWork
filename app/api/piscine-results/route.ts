@@ -46,7 +46,9 @@ export async function GET(request: Request) {
     u.display_name AS displayName,r.decision
     FROM piscine_cycle_members m
     JOIN users u ON u.id=m.user_id
-    LEFT JOIN piscine_results r ON r.user_id=m.user_id`)
+    JOIN piscine_clock c ON c.id=1
+    LEFT JOIN piscine_results r ON r.user_id=m.user_id AND r.decided_at>=m.joined_at
+    WHERE c.started_at IS NOT NULL AND m.joined_at>=c.started_at`)
     .all<MemberRow>();
   const members = await Promise.all(rows.results.map(async (member) => {
     const grades = (await effectiveProjectGrades(member.id))
@@ -94,7 +96,9 @@ export async function PATCH(request: Request) {
     ? body.decision
     : null;
   if (!userId || !decision) return jsonError('Geçerli bir öğrenci ve karar seç.', 400);
-  const member = await getDb().prepare('SELECT 1 AS found FROM piscine_cycle_members WHERE user_id=?')
+  const member = await getDb().prepare(`SELECT 1 AS found FROM piscine_cycle_members m
+    JOIN piscine_clock c ON c.id=1 WHERE m.user_id=? AND c.started_at IS NOT NULL
+      AND m.joined_at>=c.started_at`)
     .bind(userId).first();
   if (!member) return jsonError('Öğrenci bu havuz turunun katılımcısı değil.', 404);
   await getDb().prepare(`INSERT INTO piscine_results (user_id,decision,decided_at,decided_by)
@@ -118,12 +122,16 @@ export async function POST(request: Request) {
     return jsonError('Yayınlama onayı eksik.', 400);
   const undecided = await getDb().prepare(`SELECT COUNT(*) AS count
     FROM piscine_cycle_members m
-    LEFT JOIN piscine_results r ON r.user_id=m.user_id
-    WHERE r.user_id IS NULL`).first<{ count: number }>();
+    JOIN piscine_clock c ON c.id=1
+    LEFT JOIN piscine_results r ON r.user_id=m.user_id AND r.decided_at>=m.joined_at
+    WHERE c.started_at IS NOT NULL AND m.joined_at>=c.started_at AND r.user_id IS NULL`).first<{ count: number }>();
   if (Number(undecided?.count ?? 0) > 0)
     return jsonError('Yayınlamadan önce bütün öğrenciler için geçti veya kaldı kararı ver.', 409);
-  const passed = await getDb().prepare(`SELECT user_id AS userId FROM piscine_results
-    WHERE decision='passed'`).all<{ userId: string }>();
+  const passed = await getDb().prepare(`SELECT r.user_id AS userId FROM piscine_results r
+    JOIN piscine_cycle_members m ON m.user_id=r.user_id
+    JOIN piscine_clock c ON c.id=1
+    WHERE r.decision='passed' AND c.started_at IS NOT NULL
+      AND m.joined_at>=c.started_at AND r.decided_at>=m.joined_at`).all<{ userId: string }>();
   const now = new Date().toISOString();
   const statements = passed.results.flatMap(({ userId }) => [
     getDb().prepare(`INSERT INTO progress(user_id,scope,item_id,status,completed,current_exercise,updated_at)

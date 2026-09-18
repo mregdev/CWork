@@ -17,6 +17,8 @@ import { visibleEvaluationRequests } from './evaluation-requests';
 import { effectiveProjectGrades } from './effective-grades';
 import { evaluationHistory } from './profiles';
 import { piscineWriteAccess } from './piscine-clock';
+import { projectRetryCooldowns } from './project-retry-cooldown';
+import { evaluationActivity, releaseExpiredEvaluationClaims } from './evaluation-lifecycle';
 
 type ProgressRow = {
   scope: 'piscine' | 'cursus';
@@ -43,7 +45,8 @@ type EvaluationRow = {
 
 export async function getUserProgress(userId: string) {
   await expireOverduePiscineEnrollments(userId);
-  const [progressResult, evaluationResult, effectiveGrades, enrollments, peers, experience, reviewHistory, evaluationRequests, piscineAccess] = await Promise.all([
+  await releaseExpiredEvaluationClaims();
+  const [progressResult, evaluationResult, effectiveGrades, enrollments, peers, experience, reviewHistory, evaluationRequests, piscineAccess, retryCooldowns, evaluationActivityItems] = await Promise.all([
     getDb()
       .prepare(
         `SELECT scope, item_id, status, completed, current_exercise
@@ -71,6 +74,8 @@ export async function getUserProgress(userId: string) {
     evaluationHistory(userId),
     visibleEvaluationRequests(userId),
     piscineWriteAccess(userId),
+    projectRetryCooldowns(userId),
+    evaluationActivity(userId),
   ]);
 
   const rows = new Map(progressResult.results.map((row) => [`${row.scope}:${row.item_id}`, row]));
@@ -183,9 +188,11 @@ export async function getUserProgress(userId: string) {
   return {
     piscineTimer: piscineAccess.timer,
     piscineReadOnly: piscineAccess.readOnly,
+    retryCooldowns,
     enrollments,
     evaluationRequests,
     reviewHistory,
+    evaluationActivity: evaluationActivityItems,
     effectiveGrades,
     projectOutcomes: effectiveGrades.map((grade) => ({
       scope: grade.scope,

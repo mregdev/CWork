@@ -15,8 +15,8 @@ type User = {
   id: string;
   username: string;
   displayName: string;
-  role: 'owner' | 'member';
-  actualRole?: 'owner' | 'member';
+  role: 'owner' | 'staff' | 'member';
+  actualRole?: 'owner' | 'staff' | 'member';
   adminViewMode?: 'admin' | 'student';
 };
 const links = [
@@ -78,6 +78,7 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
   const [resultsVisible, setResultsVisible] = useState(false);
   const ownProfile = user ? '/profiles/' + encodeURIComponent(user.username) : '/profile';
   const actualAdmin = user?.actualRole === 'owner' || user?.role === 'owner';
+  const actualStaff = user?.actualRole === 'staff' || user?.role === 'staff';
   const testingStudentView = actualAdmin && user?.adminViewMode === 'student';
   useEffect(() => {
     if (!user) return;
@@ -92,7 +93,7 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
       window.clearInterval(timer);
     };
   }, [user]);
-  const title = path.startsWith('/admin/evaluations/') ? 'Değerlendirme şablonu' : path.startsWith('/projects/') || /\/profiles\/[^/]+\/projects\//.test(path) ? 'Proje' : path.startsWith('/profiles/') ? 'Öğrenci profili' : path.startsWith('/users/') ? 'Öğrenci inceleme' : path === '/users' ? 'Kullanıcı yönetimi' : path === '/settings' ? 'Kullanıcı ayarları' : links.find((l) => l.href === path)?.label ?? 'Profilim';
+  const title = path === '/staff' ? 'Staff paneli' : path.startsWith('/admin/evaluations/') ? 'Değerlendirme şablonu' : path.startsWith('/projects/') || /\/profiles\/[^/]+\/projects\//.test(path) ? 'Proje' : path.startsWith('/profiles/') ? 'Öğrenci profili' : path.startsWith('/users/') ? 'Öğrenci inceleme' : path === '/users' ? 'Kullanıcı yönetimi' : path === '/settings' ? 'Kullanıcı ayarları' : links.find((l) => l.href === path)?.label ?? 'Profilim';
   const navigate = (event: React.MouseEvent) => {
     if (busy) { event.preventDefault(); setError('Test sürüyor. Sonuç kaydedilene kadar bu sayfada bekle.'); }
     else { setOpenMobile(false); setError(''); }
@@ -110,6 +111,7 @@ function ShellContent({ children, user, busy, contentClassName }: { children: Re
       <nav className="campus-nav" aria-label="Ana menü">
         {links.filter((link) => link.href !== '/results' || resultsVisible).map(({ href, label, icon: Icon, group }) => <div key={href}>{group ? <p>{group}</p> : null}<Link href={href === '/profile' ? ownProfile : href} onClick={navigate} aria-label={label} title={label} aria-current={(href === '/profile' ? path === ownProfile : path === href) ? 'page' : undefined}><Icon /><span>{label}</span>{href === '/cursus' ? <small>02</small> : href === '/piscine' ? <small>01</small> : null}</Link></div>)}
         {actualAdmin ? <Link href="/users" onClick={navigate} aria-label={testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'} title={testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'} aria-current={path === '/users' || path.startsWith('/users/') ? 'page' : undefined}><ShieldCheck /><span>{testingStudentView ? 'Yönetici görünümüne dön' : 'Kullanıcı yönetimi'}</span></Link> : null}
+        {(actualAdmin && !testingStudentView) || actualStaff ? <Link href="/staff" onClick={navigate} aria-label="Staff değerlendirme paneli" title="Staff değerlendirme paneli" aria-current={path === '/staff' ? 'page' : undefined}><ClipboardCheck /><span>Staff paneli</span></Link> : null}
       </nav>
       <div className="campus-local"><i /> Yalnızca yerel sunucu<small>Teslimler ve ilerleme kişiye özeldir.</small></div>
     </Sidebar>

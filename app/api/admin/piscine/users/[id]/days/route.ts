@@ -35,7 +35,8 @@ export async function PATCH(request: Request, context: Context) {
   const [target, clock, current] = await Promise.all([
     db
       .prepare(`SELECT id, display_name AS displayName,
-        EXISTS(SELECT 1 FROM piscine_cycle_members m WHERE m.user_id=users.id) AS piscineMember,
+        EXISTS(SELECT 1 FROM piscine_cycle_members m JOIN piscine_clock c ON c.id=1
+          WHERE m.user_id=users.id AND c.started_at IS NOT NULL AND m.joined_at>=c.started_at) AS piscineMember,
         EXISTS(SELECT 1 FROM progress p WHERE p.user_id = users.id
           AND p.scope = 'cursus' AND p.item_id = 'm0'
           AND p.status IN ('active', 'revision', 'passed')) AS cursusAccess
@@ -71,7 +72,8 @@ export async function PATCH(request: Request, context: Context) {
         updated_at = excluded.updated_at,
         updated_by = excluded.updated_by`)
       .bind(id, deltaDays, now, admin.id),
-    db.prepare('DELETE FROM piscine_results WHERE user_id=?').bind(id),
+    db.prepare(`DELETE FROM piscine_results WHERE user_id=? AND decided_at>=(
+      SELECT joined_at FROM piscine_cycle_members WHERE user_id=?)`).bind(id, id),
     adminActivity(admin.id, 'student_days', id, `${target.displayName}: ${deltaDays > 0 ? '+' : ''}${deltaDays} gün.`),
   ]);
   const updated = await db.prepare('SELECT extra_days AS extraDays FROM piscine_time_adjustments WHERE user_id = ?')

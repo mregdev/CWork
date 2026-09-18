@@ -51,7 +51,9 @@ export async function readPiscineCycleState(
     db.prepare(`SELECT m.user_id AS userId,
       COALESCE(a.extra_days, 0) AS extraDays
       FROM piscine_cycle_members m
-      LEFT JOIN piscine_time_adjustments a ON a.user_id = m.user_id`)
+      JOIN piscine_clock c ON c.id=1
+      LEFT JOIN piscine_time_adjustments a ON a.user_id = m.user_id
+      WHERE c.started_at IS NOT NULL AND m.joined_at>=c.started_at`)
       .all<{ userId: string; extraDays: number }>(),
   ]);
   const baseEnd = clock.endsAt ? Date.parse(clock.endsAt) : Number.NaN;
@@ -78,7 +80,9 @@ export async function piscineWriteAccess(userId: string) {
   const db = getDb();
   const [clock, member, adjustment, cursus] = await Promise.all([
     readPiscineClock(),
-    db.prepare('SELECT 1 AS found FROM piscine_cycle_members WHERE user_id = ?')
+    db.prepare(`SELECT 1 AS found FROM piscine_cycle_members m
+      JOIN piscine_clock c ON c.id=1
+      WHERE m.user_id=? AND c.started_at IS NOT NULL AND m.joined_at>=c.started_at`)
       .bind(userId)
       .first<{ found: number }>(),
     db.prepare('SELECT extra_days AS extraDays FROM piscine_time_adjustments WHERE user_id = ?')

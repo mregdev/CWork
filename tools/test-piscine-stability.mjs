@@ -17,8 +17,8 @@ function fixture() {
     sql.exec(readFileSync(resolve(root, 'drizzle', file), 'utf8'));
   const now = new Date().toISOString();
   for (const id of ['student', 'other', 'third', 'reviewer', 'admin', 'new'])
-    sql.prepare(`INSERT INTO users(id,username,username_normalized,display_name,password_salt,password_hash,password_iterations,role,created_at)
-      VALUES (?,?,?,?,?,?,1,?,?)`).run(id,id,id,id,'test','test',id==='admin'?'owner':'member',now);
+    sql.prepare(`INSERT INTO users(id,username,username_normalized,display_name,password_salt,password_hash,password_iterations,role,evaluation_points,created_at)
+      VALUES (?,?,?,?,?,?,1,?,10,?)`).run(id,id,id,id,'test','test',id==='admin'?'owner':'member',now);
   const db = { prepare(query) {
     let args = [];
     return { bind(...values) { args = values; return this; },
@@ -41,7 +41,20 @@ function fixture() {
     'lib/server/profiles': { ProfileError },
     'lib/project-reviews': { projectInfo: () => ({title:'C00'}), projectRubric: () => ({version:'test',criteria:[]}) },
     'lib/evaluation-feedback': { isRunnerResult: () => true, applyFeedbackLevel: result => result },
-    'lib/curriculum-data': { piscineModules: [{id:'c00',exercises:[]}], accessiblePiscineModuleIds: () => new Set(['c00']) },
+    'lib/server/combined-grades': { decisionStatements: async () => [] },
+    'lib/curriculum-data': (() => {
+      const piscineModules=[...Array.from({length:10},(_,index)=>({id:`c0${index}`,track:'c',status:index?'locked':'active',exercises:[]})),
+        {id:'shell00',track:'shell',status:'active',exercises:[]},{id:'shell01',track:'shell',status:'locked',exercises:[]}];
+      return { piscineModules, accessiblePiscineModuleIds: statuses => {
+        const statusOf=id=>statuses[id]??piscineModules.find(item=>item.id===id)?.status??'locked';
+        const result=new Set(piscineModules.filter(item=>['active','revision','passed'].includes(statusOf(item.id))).map(item=>item.id));
+        result.add('shell00'); if(statusOf('shell00')==='passed') result.add('shell01');
+        const c=piscineModules.filter(item=>item.track==='c');
+        const first=c.findIndex(item=>statusOf(item.id)!=='passed');
+        if(first>=0) { result.add(c[first].id); if(statusOf('shell00')==='passed'&&statusOf('shell01')==='passed'&&c[first+1]) result.add(c[first+1].id); }
+        return result;
+      }};
+    })(),
   };
   const cache = new Map();
   function load(name) {
@@ -123,24 +136,265 @@ test('runner writes roll back after reset, withdrawal/re-enrollment and expiry',
     f.sql.close();
   }
 });
-test('claims are capped atomically, expired pending claims reopen, completed reviews remain', async () => {
+
+test('ordinary evaluation visibility stops two C projects ahead and honors the Shell bridge', async () => {
+  const f=fixture();
+  for(const [item,status] of [['c00','passed'],['c01','passed'],['c02','active']])
+    f.sql.prepare("INSERT INTO progress(user_id,scope,item_id,status,updated_at) VALUES ('reviewer','piscine',?,?,?)").run(item,status,f.now);
+  const policy=f.load('lib/server/evaluation-eligibility');
+  let allowed=await policy.ordinaryEvaluationProjectIds('reviewer');
+  assert.equal(allowed.has('c04'),true);
+  assert.equal(allowed.has('c05'),false);
+  f.sql.exec("DELETE FROM progress WHERE user_id='reviewer'");
+  for(const item of ['c00','c01','c02','c03','c04','shell00','shell01'])
+    f.sql.prepare("INSERT INTO progress(user_id,scope,item_id,status,updated_at) VALUES ('reviewer','piscine',?,'passed',?)").run(item,f.now);
+  f.sql.prepare("INSERT INTO progress(user_id,scope,item_id,status,updated_at) VALUES ('reviewer','piscine','c05','active',?)").run(f.now);
+  allowed=await policy.ordinaryEvaluationProjectIds('reviewer');
+  assert.equal(allowed.has('c08'),true);
+  assert.equal(allowed.has('c09'),false);
+  f.sql.close();
+});
+test('claims are capped atomically, six-hour expiries cancel, completed sessions remain', async () => {
   const f=fixture(); f.pool();
   for(const id of ['r1','r2','r3']) f.request(id);
   const api=f.load('app/api/evaluation-requests/[id]/route');
   const claim=id=>api.PATCH({json:async()=>({action:'claim'})},{params:Promise.resolve({id})});
   const results=await Promise.allSettled(['r1','r2','r3'].map(claim));
-  assert.equal(results.filter(r=>r.status==='fulfilled').length,2);
-  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM peer_reviews WHERE status='pending'").get().n,2);
-  f.sql.prepare("UPDATE evaluation_requests SET claimed_at=? WHERE status='claimed'").run(new Date(Date.now()-25*day/24).toISOString());
-  f.sql.exec("UPDATE peer_reviews SET status='completed' WHERE evaluation_id='r1'");
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM peer_reviews WHERE status='pending'").get().n,1);
+  const claimedId=f.sql.prepare("SELECT id FROM evaluation_requests WHERE status='claimed'").get().id;
+  f.sql.prepare("UPDATE peer_reviews SET status='completed' WHERE evaluation_id=?").run(claimedId);
+  f.sql.prepare("UPDATE evaluation_requests SET claimed_at=? WHERE status='claimed'").run(new Date(Date.now()-7*day/24).toISOString());
+  f.sql.prepare("UPDATE evaluation_requests SET status='completed' WHERE id=?").run(claimedId);
   await f.load('lib/server/evaluation-requests').releaseExpiredEvaluationClaims();
-  assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE id='r1'").get().status,'claimed');
-  assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE id='r2'").get().status,'open');
-  await claim('r2');
+  assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE id=?").get(claimedId).status,'completed');
+  const nextId=['r1','r2','r3'].find(id=>id!==claimedId);
+  await claim(nextId);
+  f.sql.prepare("UPDATE evaluation_requests SET claimed_at=? WHERE id=?").run(new Date(Date.now()-7*day/24).toISOString(),nextId);
+  await f.load('lib/server/evaluation-requests').releaseExpiredEvaluationClaims();
+  assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE id=?").get(nextId).status,'cancelled');
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM peer_reviews WHERE evaluation_id=?").get(nextId).n,0);
+  assert.equal(f.sql.prepare("SELECT event_type FROM evaluation_activity WHERE request_id=? AND event_type='expired'").get(nextId).event_type,'expired');
+  const reopenId=['r1','r2','r3'].find(id=>id!==claimedId&&id!==nextId);
+  await claim(reopenId);
   const admin=f.load('app/api/admin/evaluation-requests/[id]/route');
-  const reopen=()=>admin.PATCH({json:async()=>({action:'reopen'})},{params:Promise.resolve({id:'r2'})});
+  const reopen=()=>admin.PATCH({json:async()=>({action:'reopen'})},{params:Promise.resolve({id:reopenId})});
   await assert.rejects(reopen(),/yöneticiye/);
   f.actor({id:'admin',role:'owner'}); await reopen();
-  assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE id='r2'").get().status,'open');
+  assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE id=?").get(reopenId).status,'open');
   assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM admin_activity').get().n,1); f.sql.close();
+});
+
+test('review cancellation has no point penalty, resumes time, and owner must reopen', async () => {
+  const f=fixture(); f.pool(); f.request('cancel-me');
+  const originalDeadline=new Date(Date.now()+day).toISOString();
+  f.sql.prepare("INSERT INTO project_enrollments(user_id,scope,item_id,created_at,deadline_at) VALUES ('student','piscine','c00',?,?)")
+    .run(f.now,originalDeadline);
+  const api=f.load('app/api/evaluation-requests/[id]/route');
+  await api.PATCH(new Request('http://localhost/api/evaluation-requests/cancel-me', {
+    method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim'}),
+  }),{params:Promise.resolve({id:'cancel-me'})});
+  const paused=new Date(Date.now()-60*60*1000).toISOString();
+  f.sql.prepare("UPDATE evaluation_requests SET claimed_at=? WHERE id='cancel-me'").run(paused);
+  f.sql.prepare("UPDATE project_enrollments SET evaluation_paused_at=? WHERE user_id='student' AND item_id='c00'").run(paused);
+  await api.PATCH(new Request('http://localhost/api/evaluation-requests/cancel-me', {
+    method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action:'cancel'}),
+  }),{params:Promise.resolve({id:'cancel-me'})});
+  const cancelled=f.sql.prepare("SELECT status FROM evaluation_requests WHERE id='cancel-me'").get();
+  const enrollment=f.sql.prepare("SELECT deadline_at,evaluation_paused_at FROM project_enrollments WHERE user_id='student' AND item_id='c00'").get();
+  assert.equal(cancelled.status,'cancelled');
+  assert.equal(enrollment.evaluation_paused_at,null);
+  assert.ok(Date.parse(enrollment.deadline_at)>=Date.parse(originalDeadline)+59*60*1000);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,10);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='reviewer'").get().evaluation_points,10);
+  f.sql.prepare("INSERT INTO evaluation_archives(evaluation_id,created_at) VALUES ('cancel-me',?)").run(f.now);
+  f.actor({id:'student',role:'member'});
+  const opened=await f.load('app/api/evaluation-requests/route').POST(new Request('http://localhost/api/evaluation-requests', {
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({evaluationId:'cancel-me'}),
+  }));
+  assert.equal(opened.status,'open');
+  assert.equal(f.sql.prepare("SELECT status,reviewer_id FROM evaluation_requests WHERE id='cancel-me'").get().status,'open');
+  assert.equal(f.sql.prepare("SELECT event_type FROM evaluation_activity WHERE request_id='cancel-me' ORDER BY created_at DESC,id DESC LIMIT 1").get().event_type,'reopened');
+  f.actor({id:'reviewer',role:'member'});
+  await assert.rejects(() => api.PATCH(new Request('http://localhost/api/evaluation-requests/cancel-me', {
+    method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim'}),
+  }),{params:Promise.resolve({id:'cancel-me'})}),/15 dakikalık/);
+  f.actor({id:'other',role:'member'});
+  await api.PATCH(new Request('http://localhost/api/evaluation-requests/cancel-me', {
+    method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim'}),
+  }),{params:Promise.resolve({id:'cancel-me'})});
+  assert.equal(f.sql.prepare("SELECT reviewer_id FROM evaluation_requests WHERE id='cancel-me'").get().reviewer_id,'other');
+  f.sql.close();
+});
+
+test('evaluation points transfer once and only after both sides finish', async () => {
+  const f=fixture(); f.pool(); f.request('point-transfer');
+  const session=f.load('app/api/evaluation-requests/[id]/route');
+  await session.PATCH(new Request('http://localhost/api/evaluation-requests/point-transfer', {
+    method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim'}),
+  }),{params:Promise.resolve({id:'point-transfer'})});
+  const reviewId=f.sql.prepare("SELECT id FROM peer_reviews WHERE evaluation_id='point-transfer'").get().id;
+  const reviews=f.load('app/api/peer-reviews/[id]/route');
+  await reviews.PATCH(new Request(`http://localhost/api/peer-reviews/${reviewId}`, {
+    method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({action:'evaluate',answers:{},comment:'Kod savunması tamamlandı.'}),
+  }),{params:Promise.resolve({id:reviewId})});
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='reviewer'").get().evaluation_points,10);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,10);
+  f.actor({id:'student',role:'member'});
+  await reviews.PATCH(new Request(`http://localhost/api/peer-reviews/${reviewId}`, {
+    method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({action:'feedback',rating:5,clear:true,respectful:true,comment:'Görüşme tamamlandı, teşekkürler.'}),
+  }),{params:Promise.resolve({id:reviewId})});
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='reviewer'").get().evaluation_points,11);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,9);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluation_point_transactions WHERE request_id='point-transfer'").get().n,2);
+  assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE id='point-transfer'").get().status,'completed');
+  await assert.rejects(() => reviews.PATCH(new Request(`http://localhost/api/peer-reviews/${reviewId}`, {
+    method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({action:'feedback',rating:5,clear:true,respectful:true,comment:'Tekrar gönderim.'}),
+  }),{params:Promise.resolve({id:reviewId})}),/zaten kaydedil/);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='reviewer'").get().evaluation_points,11);
+  f.request('point-cap','other');
+  f.sql.prepare("UPDATE users SET evaluation_points=100 WHERE id='reviewer'").run();
+  f.sql.prepare(`INSERT INTO evaluation_point_transactions(id,request_id,user_id,delta,reason,created_at)
+    VALUES ('point-cap:reviewer','point-cap','reviewer',1,'review_completed',?)`).run(f.now);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='reviewer'").get().evaluation_points,100);
+  f.sql.close();
+});
+
+test('staff-panel evaluations keep the owner cost but never reward staff Ev.P', async () => {
+  const f=fixture(); f.pool(); f.request('staff-point');
+  f.sql.prepare("UPDATE users SET profile_staff=1 WHERE id='reviewer'").run();
+  f.actor({id:'reviewer',role:'staff'});
+  const session=f.load('app/api/evaluation-requests/[id]/route');
+  await session.PATCH(new Request('http://localhost/api/evaluation-requests/staff-point', {
+    method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({action:'claim',source:'staff-panel'}),
+  }),{params:Promise.resolve({id:'staff-point'})});
+  assert.equal(f.sql.prepare("SELECT reviewer_point_eligible FROM evaluation_requests WHERE id='staff-point'").get().reviewer_point_eligible,0);
+  const reviewId=f.sql.prepare("SELECT id FROM peer_reviews WHERE evaluation_id='staff-point'").get().id;
+  const reviews=f.load('app/api/peer-reviews/[id]/route');
+  await reviews.PATCH(new Request(`http://localhost/api/peer-reviews/${reviewId}`, {
+    method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({action:'evaluate',answers:{},comment:'Staff değerlendirmesi tamamlandı.'}),
+  }),{params:Promise.resolve({id:reviewId})});
+  f.actor({id:'student',role:'member'});
+  await reviews.PATCH(new Request(`http://localhost/api/peer-reviews/${reviewId}`, {
+    method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({action:'feedback',rating:5,clear:true,respectful:true,comment:'Yetkili değerlendirme tamamlandı.'}),
+  }),{params:Promise.resolve({id:reviewId})});
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='reviewer'").get().evaluation_points,10);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,9);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluation_point_transactions WHERE request_id='staff-point'").get().n,1);
+  f.sql.close();
+});
+
+test('submitted-project deadline stops only during an active evaluation and resumes afterward', async () => {
+  {
+    const f=fixture(); f.pool(); f.request('open-expired');
+    const created=new Date(Date.now()-2*day).toISOString();
+    const deadline=new Date(Date.now()-1000).toISOString();
+    f.sql.prepare("INSERT INTO project_enrollments(user_id,scope,item_id,created_at,deadline_at) VALUES ('student','piscine','c00',?,?)")
+      .run(created,deadline);
+    await f.load('lib/server/enrollment-expiry').expireOverduePiscineEnrollments('student');
+    assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM project_enrollments WHERE user_id='student'").get().n,0);
+    assert.equal(f.sql.prepare("SELECT status FROM evaluation_requests WHERE id='open-expired'").get().status,'cancelled');
+    assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE user_id='student' AND outcome='revision'").get().n,1);
+    f.sql.close();
+  }
+  {
+    const f=fixture(); f.pool(); f.request('paused-deadline');
+    const created=new Date(Date.now()-2*day).toISOString();
+    f.sql.prepare("INSERT INTO project_enrollments(user_id,scope,item_id,created_at,deadline_at) VALUES ('student','piscine','c00',?,?)")
+      .run(created,new Date(Date.now()+day).toISOString());
+    const api=f.load('app/api/evaluation-requests/[id]/route');
+    await api.PATCH(new Request('http://localhost/api/evaluation-requests/paused-deadline', {
+      method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim'}),
+    }),{params:Promise.resolve({id:'paused-deadline'})});
+    const paused=new Date(Date.now()-7*60*60*1000).toISOString();
+    f.sql.prepare("UPDATE evaluation_requests SET claimed_at=? WHERE id='paused-deadline'").run(paused);
+    f.sql.prepare("UPDATE project_enrollments SET deadline_at=?,evaluation_paused_at=? WHERE user_id='student' AND item_id='c00'")
+      .run(new Date(Date.now()-60*60*1000).toISOString(),paused);
+    await f.load('lib/server/enrollment-expiry').expireOverduePiscineEnrollments('student');
+    assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM project_enrollments WHERE user_id='student'").get().n,1);
+    await f.load('lib/server/evaluation-requests').releaseExpiredEvaluationClaims();
+    const enrollment=f.sql.prepare("SELECT deadline_at,evaluation_paused_at FROM project_enrollments WHERE user_id='student'").get();
+    assert.equal(enrollment.evaluation_paused_at,null);
+    assert.ok(Date.parse(enrollment.deadline_at)>Date.now()+5*60*60*1000);
+    await f.load('lib/server/enrollment-expiry').expireOverduePiscineEnrollments('student');
+    assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM project_enrollments WHERE user_id='student'").get().n,1);
+    f.sql.close();
+  }
+});
+
+test('Ev.P may fall to -5, then project evaluation opening stays locked until points are earned', async () => {
+  const f=fixture(); f.pool(); f.actor({id:'student',role:'member'});
+  f.sql.prepare("UPDATE users SET evaluation_points=-5 WHERE id='student'").run();
+  f.sql.prepare(`INSERT INTO project_enrollments(user_id,scope,item_id,created_at,deadline_at)
+    VALUES ('student','piscine','c00',?,?)`).run(f.now,new Date(Date.now()+day).toISOString());
+  f.sql.prepare(`INSERT INTO evaluations(id,user_id,scope,item_id,outcome,score,summary,reviewer,created_at)
+    VALUES ('floor-eval','student','piscine','c00','passed',100,'test','runner',?)`).run(f.now);
+  f.sql.prepare("INSERT INTO evaluation_archives(evaluation_id,created_at) VALUES ('floor-eval',?)").run(f.now);
+  const api=f.load('app/api/evaluation-requests/route');
+  const open=()=>api.POST(new Request('http://localhost/api/evaluation-requests', {
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({evaluationId:'floor-eval'}),
+  }));
+  await assert.rejects(open(),/-5 sınırında/);
+  f.sql.prepare("UPDATE users SET evaluation_points=-4 WHERE id='student'").run();
+  assert.equal((await open()).status,'open');
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluation_requests WHERE owner_id='student' AND status='open'").get().n,1);
+  f.sql.close();
+});
+
+test('admin Ev.P changes are bounded, reserve-aware, pool-scoped and idempotent', async () => {
+  const f=fixture(); f.pool(); f.actor({id:'admin',role:'owner'});
+  const api=f.load('app/api/admin/evaluation-points/route');
+  const adjust=(body)=>api.PATCH(new Request('http://localhost/api/admin/evaluation-points', {
+    method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(body),
+  }));
+  const individual={operationId:'individual-adjust-0001',targetScope:'user',userId:'student',delta:-100};
+  await adjust(individual); await adjust(individual);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,-5);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluation_point_admin_adjustments WHERE id='individual-adjust-0001'").get().n,1);
+  await adjust({operationId:'individual-adjust-0002',targetScope:'user',userId:'student',delta:3});
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,-2);
+  f.request('reserved-point','student');
+  await adjust({operationId:'individual-adjust-0003',targetScope:'user',userId:'student',delta:-100});
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,-4);
+  await adjust({operationId:'all-pool-adjust-0001',targetScope:'piscine',delta:4,confirmation:'TÜM HAVUZA EV.P UYGULA'});
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,0);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='other'").get().evaluation_points,14);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM admin_activity WHERE action='evaluation_points'").get().n,4);
+  f.sql.close();
+});
+
+test('starting a pool preserves work; destructive pool resets are separate and piscina-scoped', async () => {
+  const f=fixture(); f.pool(); f.actor({id:'admin',role:'owner'});
+  f.sql.prepare("INSERT INTO project_enrollments(user_id,scope,item_id,created_at) VALUES ('student','piscine','c00',?)").run(f.now);
+  f.sql.prepare("INSERT INTO progress(user_id,scope,item_id,status,updated_at) VALUES ('student','piscine','c00','passed',?)").run(f.now);
+  f.request('preserved-eval');
+  f.sql.prepare("INSERT INTO peer_reviews(id,evaluation_id,reviewer_id,rubric_json,created_at) VALUES ('preserved-review','preserved-eval','reviewer','{}',?)").run(f.now);
+  f.sql.prepare("INSERT INTO evaluations(id,user_id,scope,item_id,outcome,score,summary,reviewer,created_at) VALUES ('core-eval','student','cursus','libft','passed',100,'core','tester',?)").run(f.now);
+  f.sql.prepare("INSERT INTO progress(user_id,scope,item_id,status,updated_at) VALUES ('student','cursus','libft','passed',?)").run(f.now);
+  const api=f.load('app/api/admin/piscine/route');
+  const post=(body)=>api.POST(new Request('http://localhost/api/admin/piscine', {
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),
+  }));
+  await post({action:'start',durationDays:30,confirmation:'HAVUZU BAŞLAT'});
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE id='preserved-eval'").get().n,1);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM progress WHERE scope='piscine'").get().n,1);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM project_enrollments WHERE scope='piscine'").get().n,1);
+  await post({action:'reset_evaluations',confirmation:'TÜM HAVUZ DEĞERLENDİRMELERİNİ SİL'});
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluation_requests WHERE evaluation_id='preserved-eval'").get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM peer_reviews WHERE evaluation_id='preserved-eval'").get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE id='preserved-eval'").get().n,1);
+  assert.equal(f.sql.prepare("SELECT evaluation_points FROM users WHERE id='student'").get().evaluation_points,10);
+  await post({action:'reset_projects',confirmation:'TÜM HAVUZ PROJELERİNİ SİL'});
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE scope='piscine'").get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM progress WHERE scope='piscine'").get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM project_enrollments WHERE scope='piscine'").get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evaluations WHERE id='core-eval'").get().n,1);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM progress WHERE scope='cursus' AND item_id='libft'").get().n,1);
+  f.sql.close();
 });

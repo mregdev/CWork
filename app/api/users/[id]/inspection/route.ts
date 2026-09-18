@@ -56,7 +56,7 @@ export async function GET(request: Request, context: Context) {
   return Response.json({
     student: {
       ...student,
-      evaluationPoints: Number(student.evaluationPoints ?? 50),
+      evaluationPoints: Number(student.evaluationPoints ?? 10),
       piscineComplete: Boolean(student.piscineComplete),
       cursusAccess: Boolean(student.cursusAccess),
     },

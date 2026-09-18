@@ -1,5 +1,6 @@
 import { getDb } from '@/lib/server/db';
 import { env } from 'cloudflare:workers';
+import type { AppRole } from './evaluation-eligibility';
 
 export const SESSION_COOKIE = 'cwork_session';
 export const ADMIN_VIEW_COOKIE = 'cwork_admin_view';
@@ -11,8 +12,8 @@ export type SessionUser = {
   id: string;
   username: string;
   displayName: string;
-  role: 'owner' | 'member';
-  actualRole: 'owner' | 'member';
+  role: AppRole;
+  actualRole: AppRole;
   adminViewMode: AdminViewMode;
 };
 
@@ -20,7 +21,7 @@ type UserRow = {
   id: string;
   username: string;
   display_name: string;
-  role: 'owner' | 'member';
+  role: AppRole;
   password_salt: string;
   password_hash: string;
   password_iterations: number;
@@ -125,8 +126,8 @@ export async function createUser(
     .prepare(
       `INSERT INTO users (
         id, username, username_normalized, display_name, password_salt,
-        password_hash, password_iterations, role, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        password_hash, password_iterations, role, evaluation_points, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 10, ?)`,
     )
     .bind(
       user.id,
@@ -147,7 +148,10 @@ export async function createUser(
 export async function verifyCredentials(username: string, password: string): Promise<SessionUser | null> {
   const user = await getDb()
     .prepare(
-      `SELECT id, username, display_name, role, password_salt, password_hash,
+      `SELECT id, username, display_name,
+        CASE WHEN role='owner' OR profile_admin=1 THEN 'owner'
+          WHEN profile_staff=1 THEN 'staff' ELSE 'member' END AS role,
+        password_salt, password_hash,
         password_iterations
        FROM users WHERE username_normalized = ? LIMIT 1`,
     )
@@ -197,7 +201,9 @@ export async function getActualSessionUser(request: Request): Promise<SessionUse
   const now = new Date().toISOString();
   const user = await getDb()
     .prepare(
-      `SELECT users.id, users.username, users.display_name, users.role
+      `SELECT users.id, users.username, users.display_name,
+        CASE WHEN users.role='owner' OR users.profile_admin=1 THEN 'owner'
+          WHEN users.profile_staff=1 THEN 'staff' ELSE 'member' END AS role
        FROM sessions
        JOIN users ON users.id = sessions.user_id
        WHERE sessions.id_hash = ? AND sessions.expires_at > ?

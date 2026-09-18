@@ -49,13 +49,13 @@ import type { AutomatedEvaluationResult } from '@/lib/evaluator-types';
 import type { Experience } from '@/lib/experience';
 import { ApiError, requestJson } from '@/lib/client-api';
 import { projectEvaluationHref, projectHref } from '@/lib/project-reviews';
-import type { Enrollment, EvaluationHistoryItem, EvaluationRequestSummary } from '@/lib/profile-types';
+import type { Enrollment, EvaluationActivityItem, EvaluationHistoryItem, EvaluationRequestSummary } from '@/lib/profile-types';
 
 type SessionUser = {
   id: string;
   username: string;
   displayName: string;
-  role: 'owner' | 'member';
+  role: 'owner' | 'staff' | 'member';
 };
 
 type DashboardData = {
@@ -63,6 +63,7 @@ type DashboardData = {
   enrollments: Enrollment[];
   evaluationRequests: EvaluationRequestSummary[];
   reviewHistory: EvaluationHistoryItem[];
+  evaluationActivity: EvaluationActivityItem[];
   projectOutcomes: Array<{
     scope: 'piscine' | 'cursus';
     item_id: string;
@@ -1109,7 +1110,7 @@ export default function LearningWorkspace({
                 <span className="section-kicker">OPEN EVALUATIONS</span>
                 <h3>Açık değerlendirmeler</h3>
               </header>
-              <p className="people-muted">En fazla 2 bekleyen görev üstlenebilirsin. 24 saat içinde not verilmeyen görevler yeniden açılır.</p>
+              <p className="people-muted">En fazla 2 bekleyen görev üstlenebilirsin. Değerlendirme iki tarafça 6 saat içinde tamamlanmazsa iptal edilir.</p>
               {!data.evaluationRequests.some((item) => item.status === 'open') ? (
                 <p className="people-muted">Şu anda üstlenilebilecek değerlendirme yok.</p>
               ) : data.evaluationRequests.filter((item) => item.status === 'open').map((item) => (
@@ -1138,6 +1139,34 @@ export default function LearningWorkspace({
                 </Link>
               ))}
             </div>
+            <section className="evaluation-activity-board">
+              <header><span className="section-kicker">ACTIVITY</span><h3>Değerlendirme hareketleri</h3></header>
+              {!data.evaluationActivity.length ? <p className="people-muted">Henüz değerlendirme hareketi yok.</p> : (
+                <div>{data.evaluationActivity.map((item) => {
+                  const cancelled = ['cancelled_by_reviewer', 'cancelled_by_owner', 'cancelled_by_admin', 'expired'].includes(item.eventType);
+                  const person = ['admin_reopened', 'cancelled_by_admin'].includes(item.eventType)
+                    ? 'Yönetici'
+                    : item.eventType === 'cancelled_by_owner' ? `@${item.ownerUsername}`
+                    : item.reviewerUsername ? `@${item.reviewerUsername}` : `@${item.ownerUsername}`;
+                  const label = ({
+                    opened: 'değerlendirmeye açtı',
+                    claimed: 'değerlendirmeyi üstlendi',
+                    cancelled_by_reviewer: 'değerlendirmeyi bıraktı',
+                    cancelled_by_owner: 'projeden çıkarak çağrıyı kapattı',
+                    cancelled_by_admin: 'değerlendirmeyi kapattı',
+                    expired: 'süre aşımı nedeniyle kapatıldı',
+                    completed: 'değerlendirmeyi tamamladı',
+                    reopened: 'çağrıyı yeniden açtı',
+                    admin_reopened: 'yönetici tarafından yeniden açıldı',
+                  })[item.eventType];
+                  return <article className={cancelled ? 'cancelled' : item.eventType} key={item.id}>
+                    <Clock3 />
+                    <span><strong>{person} · {label}</strong><small>{item.title} · {item.detail}</small></span>
+                    <time dateTime={item.createdAt}>{formatDate(item.createdAt)}</time>
+                  </article>;
+                })}</div>
+              )}
+            </section>
             <div className="feedback-history-board">
               <PeerFeedbackList
                 title="Yaptığın değerlendirmeler"

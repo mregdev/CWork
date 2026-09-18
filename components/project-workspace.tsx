@@ -28,7 +28,7 @@ import type {
   AutomatedEvaluationResult,
 } from '@/lib/evaluator-types';
 import type { Experience } from '@/lib/experience';
-import type { Enrollment, EvaluationRequestSummary, ProjectData } from '@/lib/profile-types';
+import type { Enrollment, EvaluationRequestSummary, ProjectData, ProjectRetryCooldown } from '@/lib/profile-types';
 import { gradingPolicy } from '@/lib/grading-policy';
 import { minimumPassingExercises } from '@/lib/grading-policy-data.mjs';
 import type { EffectiveProjectGrade } from '@/lib/server/effective-grades';
@@ -37,7 +37,7 @@ type SessionUser = {
   id: string;
   username: string;
   displayName: string;
-  role: 'owner' | 'member';
+  role: 'owner' | 'staff' | 'member';
 };
 type Evaluation = {
   id: string;
@@ -53,6 +53,7 @@ type Evaluation = {
 };
 type ProjectProgress = {
   piscineReadOnly: boolean;
+  retryCooldowns: ProjectRetryCooldown[];
   enrollments: Enrollment[];
   evaluationRequests: EvaluationRequestSummary[];
   piscineModules: PiscineModule[];
@@ -65,6 +66,15 @@ function deadlineLabel(value: string) {
   return new Intl.DateTimeFormat('tr-TR', {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
   }).format(new Date(value));
+}
+
+function retryWaitLabel(totalSeconds: number) {
+  const seconds = Math.max(0, Math.ceil(totalSeconds));
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return minutes
+    ? `${minutes} dk ${remainder.toString().padStart(2, '0')} sn`
+    : `${remainder} sn`;
 }
 
 const stateLabels: Record<ProgressStatus, string> = {
@@ -96,6 +106,7 @@ export function ProjectWorkspace({
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [evaluationSummary, setEvaluationSummary] = useState<EvaluationSessionSummary | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
 
   useEffect(() => {
     let active = true;
@@ -253,6 +264,21 @@ export function ProjectWorkspace({
   const enrollmentLocked = !['active', 'revision', 'passed'].includes(
     project?.status ?? 'locked',
   );
+  const retryCooldown = data?.retryCooldowns.find(
+    (item) => item.scope === 'piscine' && item.itemId === projectId,
+  );
+  const retryAvailableAt = retryCooldown ? Date.parse(retryCooldown.availableAt) : 0;
+  const retryRemainingSeconds = Number.isFinite(retryAvailableAt)
+    ? Math.max(0, Math.ceil((retryAvailableAt - clockNow) / 1000))
+    : 0;
+  const pausedDeadlineRemaining = enrollment?.deadline_at && enrollment.evaluation_paused_at
+    ? Math.max(0, Date.parse(enrollment.deadline_at) - Date.parse(enrollment.evaluation_paused_at))
+    : null;
+  useEffect(() => {
+    if (!retryRemainingSeconds) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [retryRemainingSeconds]);
   const refreshWorkspace = useCallback(
     () => setReloadKey((value) => value + 1),
     [],
@@ -267,7 +293,7 @@ export function ProjectWorkspace({
   const projectCompleted = outcome === 'passed' && !enrollment && !awaitingPeer;
 
   async function enroll() {
-    if (viewingAnother || !project || busy || enrollment || enrollmentLocked) return;
+    if (viewingAnother || !project || busy || enrollment || enrollmentLocked || retryRemainingSeconds > 0) return;
     const retrying = project.status === 'passed' || project.status === 'revision' || outcome === 'revision';
     if (retrying && !window.confirm(
       `${project.title} projesine yeniden kayıt olmak istediğine emin misin? Yeni bir deneme başlatılacak.`,
@@ -291,7 +317,7 @@ export function ProjectWorkspace({
   }
 
   async function withdraw() {
-    if (viewingAnother || !project || busy || !enrollment) return;
+    if (viewingAnother || !project || busy || !enrollment || evaluationRequest?.status === 'claimed') return;
     if (!window.confirm(
       `${project.title} projesinden çıkmak istediğine emin misin? Bu işlem başarısız deneme olarak kaydedilir ve retry sayısını artırır.`,
     )) return;
@@ -485,7 +511,7 @@ export function ProjectWorkspace({
             {!viewingAnother && !enrollment ? (
               <Button
                 className="project-enroll-action"
-                disabled={busy || enrollmentLocked || data.piscineReadOnly}
+                disabled={busy || enrollmentLocked || data.piscineReadOnly || retryRemainingSeconds > 0}
                 onClick={enroll}
               >
                 {busy ? <Spinner /> : null}
@@ -493,19 +519,27 @@ export function ProjectWorkspace({
                   ? <><Lock /> Havuz süresi doldu</>
                   : enrollmentLocked
                   ? <><Lock /> Kayıt kilitli</>
+                  : retryRemainingSeconds > 0
+                  ? <><Clock3 /> {retryWaitLabel(retryRemainingSeconds)} kaldı</>
                   : project.status === 'passed' || outcome === 'revision'
                   ? 'Tekrar dene'
                   : 'Projeye kayıt ol'}
               </Button>
             ) : null}
+            {!viewingAnother && !enrollment && retryRemainingSeconds > 0 ? (
+              <p className="project-retry-cooldown" role="status">
+                <Clock3 />
+                <span><strong>Yeniden kayıt beklemede.</strong> Başarısız deneme veya projeden çıkıştan sonra 15 dakika beklemelisin.</span>
+              </p>
+            ) : null}
             {!viewingAnother && enrollment ? (
               <Button
                 className="project-withdraw-action"
-                disabled={busy || data.piscineReadOnly}
+                disabled={busy || data.piscineReadOnly || evaluationRequest?.status === 'claimed'}
                 onClick={withdraw}
               >
                 {busy ? <Spinner /> : null}
-                Projeden çık
+                {evaluationRequest?.status === 'claimed' ? 'Değerlendirme sürüyor' : 'Projeden çık'}
               </Button>
             ) : null}
             {evaluationSummary?.completed ? (
@@ -588,7 +622,11 @@ export function ProjectWorkspace({
                 <p>Bu otomatik test sonucudur; nihai proje notu değildir.</p>
               </div>
             ) : null}
-            {enrollment?.deadline_at ? <p className="project-deadline">Son teslim: {deadlineLabel(enrollment.deadline_at)} · yaklaşık 3 gün</p> : null}
+            {enrollment?.deadline_at ? <p className={`project-deadline${enrollment.evaluation_paused_at ? ' paused' : ''}`}>
+              {enrollment.evaluation_paused_at && pausedDeadlineRemaining !== null
+                ? <>Değerlendirme sırasında proje süresi durduruldu · {Math.ceil(pausedDeadlineRemaining / 3600000)} saat saklandı</>
+                : <>Son teslim: {deadlineLabel(enrollment.deadline_at)} · yaklaşık 3 gün</>}
+            </p> : null}
             {embeddedEvaluationId ? (
               <EvaluationSessionScreen
                 id={embeddedEvaluationId}
@@ -642,6 +680,13 @@ export function ProjectWorkspace({
                       <a className="evaluation-project-link" href={`#evaluation-${encodeURIComponent(evaluationRequest.id)}`}>
                         {evaluationRequest.reviewStatus === 'completed' && !evaluationRequest.feedbackAt ? 'Yukarıdan mesajını yaz' : 'Yukarıdaki değerlendirme aşamasına git'} <ChevronRight />
                       </a>
+                    </div>
+                  ) : evaluationRequest.status === 'cancelled' ? (
+                    <div className="project-submit-notice cancelled">
+                      <p>Önceki değerlendirme iptal edildi. Projen hazır; yeni bir değerlendirme çağrısı açmalısın.</p>
+                      <Button disabled={busy || !latest || data.piscineReadOnly} onClick={openEvaluation}>
+                        {busy ? <Spinner /> : <Clock3 />} Yeniden değerlendirmeye aç
+                      </Button>
                     </div>
                   ) : (
                     <p className="project-submit-notice passed"><Check /> Değerlendirme tamamlandı.</p>
